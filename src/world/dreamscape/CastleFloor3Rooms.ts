@@ -6,6 +6,10 @@ import {
   InteractivePortraitExhibit,
   GALLERY_PLACEMENT_STORAGE_KEY,
 } from './HeartGalleryPlacementTool';
+import {
+  HEART_GALLERY_PORTRAIT_CANDIDATES,
+  enqueueStaggeredImageLoad,
+} from '../photoLocationsConfig';
 import { RosePetalGeometry } from './RosePetalGeometry';
 
 export { RosePetalGeometry };
@@ -2619,8 +2623,8 @@ export function createCastleFloor3Rooms(
   const galleryTextures: THREE.CanvasTexture[] = [];
   const galleryFrameHalos: THREE.MeshStandardMaterial[] = [];
 
-  // Renders the vertical portrait canvases (512 x 680) matching painted subjects in the gallery
-  // (or user-uploaded custom photos when present) without dark UI banners covering the artwork.
+  // Renders the vertical 3:4 portrait canvases (900 x 1200, matching 1200x1600 px photos) in the gallery
+  // without dark UI banners covering the artwork.
   const drawGalleryCanvas = (idx: number, isHighlighted: boolean) => {
     const canvas = galleryCanvases[idx];
     const tex = galleryTextures[idx];
@@ -2629,81 +2633,88 @@ export function createCastleFloor3Rooms(
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const CW = canvas.width;
+    const CH = canvas.height;
     const W = 512;
     const H = 680;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, W, H);
+    ctx.clearRect(0, 0, CW, CH);
 
     if (mem.customImage) {
       const img = mem.customImage;
-      const scale = Math.max(W / img.width, H / img.height);
-      const dw = img.width * scale;
-      const dh = img.height * scale;
-      ctx.drawImage(img, (W - dw) * 0.5, (H - dh) * 0.5, dw, dh);
-    } else if (idx === 0) {
-      // PORTRAIT 1 (Outer Left in Reference): Romantic Couple Silhouette at Sunset by the Ocean
-      const sky = ctx.createLinearGradient(0, 0, 0, 430);
-      sky.addColorStop(0, '#c084fc');
-      sky.addColorStop(0.38, '#f472b6');
-      sky.addColorStop(0.72, '#fb923c');
-      sky.addColorStop(1, '#fef08a');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, W, 430);
+      const iw = img.naturalWidth || img.width || CW;
+      const ih = img.naturalHeight || img.height || CH;
+      const scale = Math.max(CW / iw, CH / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      ctx.drawImage(img, (CW - dw) * 0.5, (CH - dh) * 0.5, dw, dh);
+      ctx.setTransform(CW / W, 0, 0, CH / H, 0, 0);
+    } else {
+      ctx.setTransform(CW / W, 0, 0, CH / H, 0, 0);
+      if (idx === 0) {
+        // PORTRAIT 1 (Outer Left in Reference): Romantic Couple Silhouette at Sunset by the Ocean
+        const sky = ctx.createLinearGradient(0, 0, 0, 430);
+        sky.addColorStop(0, '#c084fc');
+        sky.addColorStop(0.38, '#f472b6');
+        sky.addColorStop(0.72, '#fb923c');
+        sky.addColorStop(1, '#fef08a');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, W, 430);
 
-      // Glowing sunset sun & soft pink clouds
-      const sunGlow = ctx.createRadialGradient(270, 340, 10, 270, 340, 160);
-      sunGlow.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-      sunGlow.addColorStop(0.35, 'rgba(254, 240, 138, 0.65)');
-      sunGlow.addColorStop(1, 'rgba(244, 114, 182, 0.0)');
-      ctx.fillStyle = sunGlow;
-      ctx.fillRect(0, 140, W, 290);
+        // Glowing sunset sun & soft pink clouds
+        const sunGlow = ctx.createRadialGradient(270, 340, 10, 270, 340, 160);
+        sunGlow.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+        sunGlow.addColorStop(0.35, 'rgba(254, 240, 138, 0.65)');
+        sunGlow.addColorStop(1, 'rgba(244, 114, 182, 0.0)');
+        ctx.fillStyle = sunGlow;
+        ctx.fillRect(0, 140, W, 290);
 
-      ctx.fillStyle = 'rgba(244, 114, 182, 0.38)';
-      for (let c = 0; c < 7; c++) {
+        ctx.fillStyle = 'rgba(244, 114, 182, 0.38)';
+        for (let c = 0; c < 7; c++) {
+          ctx.beginPath();
+          ctx.ellipse(90 + c * 62, 115 + (c % 3) * 42, 95, 22, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Shimmering sunset ocean horizon
+        const sea = ctx.createLinearGradient(0, 425, 0, H);
+        sea.addColorStop(0, '#f97316');
+        sea.addColorStop(0.35, '#be185d');
+        sea.addColorStop(1, '#4c0519');
+        ctx.fillStyle = sea;
+        ctx.fillRect(0, 425, W, H - 425);
+
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.45)';
+        for (let w = 0; w < 14; w++) {
+          ctx.fillRect(190 + (w % 3) * 12, 432 + w * 14, 130 - w * 6, 4);
+        }
+
+        // Couple standing close together looking out at the sunset ocean (Her on left, Him on right)
+        ctx.fillStyle = '#3b0a20';
         ctx.beginPath();
-        ctx.ellipse(90 + c * 62, 115 + (c % 3) * 42, 95, 22, 0, 0, Math.PI * 2);
+        ctx.arc(198, 412, 42, 0, Math.PI * 2);
         ctx.fill();
-      }
+        ctx.beginPath();
+        ctx.moveTo(138, H);
+        ctx.quadraticCurveTo(155, 480, 206, 456);
+        ctx.quadraticCurveTo(245, 480, 256, H);
+        ctx.closePath();
+        ctx.fillStyle = '#9d174d';
+        ctx.fill();
 
-      // Shimmering sunset ocean horizon
-      const sea = ctx.createLinearGradient(0, 425, 0, H);
-      sea.addColorStop(0, '#f97316');
-      sea.addColorStop(0.35, '#be185d');
-      sea.addColorStop(1, '#4c0519');
-      ctx.fillStyle = sea;
-      ctx.fillRect(0, 425, W, H - 425);
-
-      ctx.fillStyle = 'rgba(254, 240, 138, 0.45)';
-      for (let w = 0; w < 14; w++) {
-        ctx.fillRect(190 + (w % 3) * 12, 432 + w * 14, 130 - w * 6, 4);
-      }
-
-      // Couple standing close together looking out at the sunset ocean (Her on left, Him on right)
-      ctx.fillStyle = '#3b0a20';
-      ctx.beginPath();
-      ctx.arc(198, 412, 42, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(138, H);
-      ctx.quadraticCurveTo(155, 480, 206, 456);
-      ctx.quadraticCurveTo(245, 480, 256, H);
-      ctx.closePath();
-      ctx.fillStyle = '#9d174d';
-      ctx.fill();
-
-      // His silhouette & warm linen shirt beside her
-      ctx.fillStyle = '#2a0815';
-      ctx.beginPath();
-      ctx.arc(296, 386, 44, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(232, H);
-      ctx.quadraticCurveTo(242, 455, 302, 438);
-      ctx.quadraticCurveTo(372, 455, 396, H);
-      ctx.closePath();
-      ctx.fillStyle = '#7c2d12';
-      ctx.fill();
-    } else if (idx === 1) {
+        // His silhouette & warm linen shirt beside her
+        ctx.fillStyle = '#2a0815';
+        ctx.beginPath();
+        ctx.arc(296, 386, 44, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(232, H);
+        ctx.quadraticCurveTo(242, 455, 302, 438);
+        ctx.quadraticCurveTo(372, 455, 396, H);
+        ctx.closePath();
+        ctx.fillStyle = '#7c2d12';
+        ctx.fill();
+      } else if (idx === 1) {
       // PORTRAIT 2 (Inner Left in Reference): Macro Blooming Pink Rose with Water Droplets
       const bg = ctx.createRadialGradient(256, 340, 40, 256, 340, 380);
       bg.addColorStop(0, '#f472b6');
@@ -3190,12 +3201,15 @@ export function createCastleFloor3Rooms(
       ctx.textBaseline = 'middle';
       ctx.fillText('♥', 0, 0);
       ctx.restore();
+      }
     }
 
     // Subtle inner golden picture mat border (keeps the painting unobstructed)
+    ctx.setTransform(CW / W, 0, 0, CH / H, 0, 0);
     ctx.strokeStyle = isHighlighted ? '#fef08a' : 'rgba(253, 224, 71, 0.65)';
     ctx.lineWidth = isHighlighted ? 10 : 6;
     ctx.strokeRect(8, 8, W - 16, H - 16);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     tex.needsUpdate = true;
   };
@@ -3218,17 +3232,17 @@ export function createCastleFloor3Rooms(
   // - Exhibits 8..9: South Curated Wall (Center Hero + East Exhibit, facing North into gallery)
   // - Exhibit 10: North Wall (Centered at lx 7.50, lz 7.63, facing South into gallery)
   const exhibitPlacements: GalleryExhibitPlacement[] = [
-    { lx: 4.98, lz: 6.68, rotY: Math.PI * 0.5, camDist: 2.65 },
-    { lx: 4.98, lz: 4.62, rotY: Math.PI * 0.5, camDist: 2.65 },
-    { lx: 4.98, lz: -2.35, rotY: Math.PI * 0.5, camDist: 2.65 },
-    { lx: 4.98, lz: -5.35, rotY: Math.PI * 0.5, camDist: 2.65 },
-    { lx: 14.66, lz: -3.8, rotY: -Math.PI * 0.5, camDist: 2.85, isHeroExhibit: true },
-    { lx: 14.66, lz: -0.65, rotY: -Math.PI * 0.5, camDist: 2.65 },
-    { lx: 14.66, lz: -6.95, rotY: -Math.PI * 0.5, camDist: 2.65 },
-    { lx: 4.98, lz: -13.0, rotY: Math.PI * 0.5, camDist: 2.65 },
-    { lx: 8.40, lz: -14.66, rotY: 0, camDist: 2.75, isHeroExhibit: true, scaleMult: 1.08 },
-    { lx: 11.60, lz: -14.66, rotY: 0, camDist: 2.65 },
-    { lx: 7.50, lz: 7.63, rotY: Math.PI, camDist: 2.65 },
+    { lx: 4.98, lz: 6.68, rotY: Math.PI * 0.5, camDist: 1.95 },
+    { lx: 4.98, lz: 4.62, rotY: Math.PI * 0.5, camDist: 1.95 },
+    { lx: 4.98, lz: -2.35, rotY: Math.PI * 0.5, camDist: 1.95 },
+    { lx: 4.98, lz: -5.35, rotY: Math.PI * 0.5, camDist: 1.95 },
+    { lx: 14.66, lz: -3.8, rotY: -Math.PI * 0.5, camDist: 2.1, isHeroExhibit: true },
+    { lx: 14.66, lz: -0.65, rotY: -Math.PI * 0.5, camDist: 1.95 },
+    { lx: 14.66, lz: -6.95, rotY: -Math.PI * 0.5, camDist: 1.95 },
+    { lx: 4.98, lz: -13.0, rotY: Math.PI * 0.5, camDist: 1.95 },
+    { lx: 8.40, lz: -14.66, rotY: 0, camDist: 2.05, isHeroExhibit: true, scaleMult: 1.08 },
+    { lx: 11.60, lz: -14.66, rotY: 0, camDist: 1.95 },
+    { lx: 7.50, lz: 7.63, rotY: Math.PI, camDist: 1.95 },
   ];
 
   // Shared Geometries for Vertical Ornate Rococo Gold Portrait Frames (1.46m wide x 1.92m tall)
@@ -3264,7 +3278,7 @@ export function createCastleFloor3Rooms(
     new THREE.MeshBasicMaterial({
       color: new THREE.Color('#fef9c3'),
       transparent: true,
-      opacity: 0.085,
+      opacity: 0.014,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
@@ -3366,15 +3380,11 @@ export function createCastleFloor3Rooms(
       exhibitGroup.add(heroPlaqueBack, heroPlaqueHeart);
     }
 
-    // 7. Portrait Canvas Surface (Lit from above by the Picture Light — non-self-luminous UI look)
+    // 7. Portrait Canvas Surface (Anti-glare museum matte canvas with zero specular hotspot or bloom wash-out)
     const artMat = tracker.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshBasicMaterial({
         map: tex,
-        emissive: new THREE.Color('#fff1f2'),
-        emissiveMap: tex,
-        emissiveIntensity: isWallHero ? 0.48 : 0.42,
-        roughness: 0.26,
-        metalness: 0.02,
+        color: new THREE.Color('#dadada'),
         side: THREE.FrontSide,
       }),
     );
@@ -3415,30 +3425,34 @@ export function createCastleFloor3Rooms(
     // Ignore storage parse issues
   }
 
-  // Instantiate all 10 Interactive Memory Portraits (indices 0..9)
+  // Instantiate all 11 Interactive Memory Portraits (indices 0..10)
   for (let i = 0; i < galleryMemories.length; i++) {
     const p = exhibitPlacements[i];
     const scaleMult = p.scaleMult ?? (p.isHeroExhibit ? 1.08 : 1.0);
 
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 680;
+    // Exact 3:4 aspect ratio (600 x 800) tailored for 1200 x 1600 px museum portraits with fast GPU upload
+    canvas.width = 600;
+    canvas.height = 800;
     galleryCanvases.push(canvas);
 
     const tex = tracker.trackTex(new THREE.CanvasTexture(canvas));
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     tex.flipY = true;
     galleryTextures.push(tex);
 
-    drawGalleryCanvas(i, i === 0);
+    drawGalleryCanvas(i, false);
 
     const haloMat = tracker.trackMat(
       new THREE.MeshStandardMaterial({
-        color: p.isHeroExhibit ? new THREE.Color('#fde047') : new THREE.Color('#f5d076'),
-        emissive: new THREE.Color('#fbbf24'),
-        emissiveIntensity: i === 0 ? 0.55 : p.isHeroExhibit ? 0.36 : 0.24,
-        roughness: 0.18,
-        metalness: 0.85,
+        color: p.isHeroExhibit ? new THREE.Color('#e2c15a') : new THREE.Color('#d4b462'),
+        emissive: new THREE.Color('#d97706'),
+        emissiveIntensity: i === 0 ? 0.22 : p.isHeroExhibit ? 0.16 : 0.12,
+        roughness: 0.52,
+        metalness: 0.55,
       }),
     );
     galleryFrameHalos.push(haloMat);
@@ -3476,6 +3490,27 @@ export function createCastleFloor3Rooms(
     });
   }
 
+  const applyDecodedGalleryImage = (
+    frameIndex: number,
+    img: HTMLImageElement,
+    imageSrc: string,
+    persist = false,
+  ) => {
+    if (frameIndex < 0 || frameIndex >= galleryMemories.length) return;
+    galleryMemories[frameIndex].customImage = img;
+    galleryMemories[frameIndex].customImageUrl = imageSrc;
+    if (persist) {
+      try {
+        window.localStorage.setItem(`${GALLERY_STORAGE_KEY_PREFIX}${frameIndex}`, imageSrc);
+      } catch {
+        // Ignore quota issues
+      }
+    }
+    drawGalleryCanvas(frameIndex, false);
+    // Release decoded HTMLImageElement reference once drawn to canvas so raw 1200x1600 bitmaps aren't duplicated in RAM
+    galleryMemories[frameIndex].customImage = null;
+  };
+
   const applySavedGalleryImage = (frameIndex: number, imageSrc: string, persist = true) => {
     if (frameIndex < 0 || frameIndex >= galleryMemories.length) return;
     if (!imageSrc || !imageSrc.trim()) {
@@ -3488,35 +3523,34 @@ export function createCastleFloor3Rooms(
           // Ignore storage restrictions
         }
       }
-      drawGalleryCanvas(frameIndex, true);
+      drawGalleryCanvas(frameIndex, false);
       return;
     }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      galleryMemories[frameIndex].customImage = img;
-      galleryMemories[frameIndex].customImageUrl = imageSrc;
-      if (persist) {
-        try {
-          window.localStorage.setItem(`${GALLERY_STORAGE_KEY_PREFIX}${frameIndex}`, imageSrc);
-        } catch {
-          // Ignore quota issues
-        }
-      }
-      drawGalleryCanvas(frameIndex, true);
-    };
-    img.src = imageSrc;
+    enqueueStaggeredImageLoad([imageSrc], (img, resolvedUrl) => {
+      applyDecodedGalleryImage(frameIndex, img, resolvedUrl, persist);
+    });
   };
 
   if (typeof window !== 'undefined') {
     for (let i = 0; i < galleryMemories.length; i++) {
+      let hasLocalSaved = false;
       try {
         const saved = window.localStorage.getItem(`${GALLERY_STORAGE_KEY_PREFIX}${i}`);
         if (saved) {
+          hasLocalSaved = true;
           applySavedGalleryImage(i, saved, false);
         }
       } catch {
         // Ignore storage restrictions
+      }
+      if (!hasLocalSaved && HEART_GALLERY_PORTRAIT_CANDIDATES[i]) {
+        const frameIdx = i;
+        enqueueStaggeredImageLoad(
+          HEART_GALLERY_PORTRAIT_CANDIDATES[frameIdx],
+          (img, resolvedUrl) => {
+            applyDecodedGalleryImage(frameIdx, img, resolvedUrl, false);
+          },
+        );
       }
     }
   }
@@ -5241,9 +5275,8 @@ export function createCastleFloor3Rooms(
     currentGalleryIndex = nextIdx;
     for (let i = 0; i < galleryMemories.length; i++) {
       const isSel = i === currentGalleryIndex;
-      drawGalleryCanvas(i, isSel);
       if (galleryFrameHalos[i]) {
-        galleryFrameHalos[i].emissiveIntensity = isSel ? 1.05 : 0.28;
+        galleryFrameHalos[i].emissiveIntensity = isSel ? 0.32 : 0.12;
       }
     }
     playChime(587.33 + nextIdx * 65, 880 + nextIdx * 90);
@@ -6276,16 +6309,22 @@ export function createCastleFloor3Rooms(
         const normalZ = Math.cos(curRotY);
         const rightX = Math.cos(curRotY);
         const rightZ = -Math.sin(curRotY);
-        const camWx = originX + curLx + normalX * ex.camDist;
-        const camWz = originZ + curLz + normalZ * ex.camDist;
+        const zoomDistFactor = THREE.MathUtils.clamp(
+          1.0 - lookPitchOffset * 0.65,
+          0.42,
+          1.35,
+        );
+        const effectiveCamDist = ex.camDist * zoomDistFactor;
+        const camWx = originX + curLx + normalX * effectiveCamDist;
+        const camWz = originZ + curLz + normalZ * effectiveCamDist;
         const lookWx = originX + curLx;
         const lookWz = originZ + curLz;
-        const panOffset = Math.sin(lookYawOffset) * 0.85;
+        const panOffset = Math.sin(lookYawOffset) * 0.65;
 
-        camState.camWorldPos.set(camWx, floor3WorldY + 2.18, camWz);
+        camState.camWorldPos.set(camWx, floor3WorldY + 2.2, camWz);
         camState.lookWorldPos.set(
           lookWx + rightX * panOffset,
-          floor3WorldY + 2.22 + Math.sin(lookPitchOffset) * 0.75,
+          floor3WorldY + 2.22 + Math.sin(lookPitchOffset) * 0.35,
           lookWz + rightZ * panOffset,
         );
       }

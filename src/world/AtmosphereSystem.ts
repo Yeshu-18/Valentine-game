@@ -29,14 +29,13 @@ export interface AtmosphereBundle {
 
 interface TrackedPointLight {
   light: THREE.PointLight | THREE.SpotLight;
-  baseIntensity: number;
   worldPos: THREE.Vector3;
   distSq: number;
+  fade: number;
 }
 
-const MAX_ACTIVE_POINT_LIGHTS = 10;
+const POOL_LIGHT_COUNT = 6;
 const POINT_LIGHT_CULL_RADIUS = 65.0;
-const POINT_LIGHT_CULL_RADIUS_SQ = POINT_LIGHT_CULL_RADIUS * POINT_LIGHT_CULL_RADIUS;
 
 /**
  * M6 Golden-Hour Lighting & Atmosphere System:
@@ -298,31 +297,91 @@ export function createAtmosphereSystem(
     skyVisibilityFactor: 1.0,
   };
 
-  // 8. Dynamic PointLight & SpotLight Distance Culler (35 lights -> max 10 active)
+  // 8. Fixed-Pool Virtual PointLight System (6 permanently visible root PointLights)
+  // Prevents NUM_POINT_LIGHTS / NUM_SPOT_LIGHTS changes from ever triggering GLSL shader recompilations!
+  const poolLights: THREE.PointLight[] = [];
+  const activeVirtualItems: (TrackedPointLight | null)[] = [];
+  for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
+    const pl = new THREE.PointLight(0xffffff, 0, 24.0, 1.5);
+    pl.castShadow = false;
+    pl.visible = true;
+    pl.position.set(0, -9999, 0);
+    pl.userData.isAtmospherePoolLight = true;
+    scene.add(pl);
+    poolLights.push(pl);
+    activeVirtualItems.push(null);
+  }
+
   const trackedLights: TrackedPointLight[] = [];
   let activePointLightCount = 0;
-  let lightCullTimer = 0.15;
+  let lightCullTimer = 0.12;
   const lastShadowSnapPos = new THREE.Vector3(Infinity, Infinity, Infinity);
   const _spawnPos = new THREE.Vector3(-16.5, 2.5, 16.0);
+
+  function isLightEffectivelyVisible(obj: THREE.Object3D): boolean {
+    let cur: THREE.Object3D | null = obj;
+    while (cur !== null) {
+      if (!cur.visible) return false;
+      cur = cur.parent;
+    }
+    return true;
+  }
+
+  function syncActivePoolLights() {
+    const ptScale = privateMoonlightMode
+      ? 1.0
+      : revealMod.active
+        ? revealMod.pointLightFactor
+        : 1.0;
+
+    for (let k = 0; k < POOL_LIGHT_COUNT; k++) {
+      const pl = poolLights[k];
+      const item = activeVirtualItems[k];
+      if (
+        item &&
+        ptScale > 0.005 &&
+        item.light.intensity > 0.005 &&
+        isLightEffectivelyVisible(item.light)
+      ) {
+        const e = item.light.matrixWorld.elements;
+        pl.position.set(e[12], e[13], e[14]);
+        pl.color.copy(item.light.color);
+        pl.distance = item.light.distance > 0 ? item.light.distance : 25.0;
+        pl.decay = item.light.decay ?? 1.5;
+        pl.intensity = item.light.intensity * item.fade * ptScale;
+      } else {
+        pl.intensity = 0;
+        pl.position.set(0, -9999, 0);
+      }
+    }
+  }
 
   function evaluatePointLightCulling(playerPos: THREE.Vector3) {
     const n = trackedLights.length;
     if (n === 0) return;
 
-    if (privateMoonlightMode) {
-      for (let i = 0; i < n; i++) {
-        trackedLights[i].light.visible = false;
-      }
-      activePointLightCount = 0;
-      return;
-    }
-
-    const effectiveRadius = revealMod.active ? 165.0 : POINT_LIGHT_CULL_RADIUS;
+    const effectiveRadius = privateMoonlightMode
+      ? 110.0
+      : revealMod.active
+        ? 165.0
+        : POINT_LIGHT_CULL_RADIUS;
     const effectiveRadiusSq = effectiveRadius * effectiveRadius;
-    const ptScale = revealMod.active ? revealMod.pointLightFactor : 1.0;
+    const ptScale = privateMoonlightMode
+      ? 1.0
+      : revealMod.active
+        ? revealMod.pointLightFactor
+        : 1.0;
 
     for (let i = 0; i < n; i++) {
       const item = trackedLights[i];
+      if (
+        item.light.intensity <= 0.008 ||
+        !isLightEffectivelyVisible(item.light)
+      ) {
+        item.distSq = Infinity;
+        item.fade = 0;
+        continue;
+      }
       const e = item.light.matrixWorld.elements;
       item.worldPos.set(e[12], e[13], e[14]);
       const dx = item.worldPos.x - playerPos.x;
@@ -334,28 +393,28 @@ export function createAtmosphereSystem(
     trackedLights.sort((a, b) => a.distSq - b.distSq);
 
     let activeCount = 0;
-    for (let i = 0; i < n; i++) {
-      const item = trackedLights[i];
-      if (
-        activeCount < MAX_ACTIVE_POINT_LIGHTS &&
-        item.distSq <= effectiveRadiusSq &&
-        item.baseIntensity > 0.01 &&
-        ptScale > 0.005
-      ) {
-        const dist = Math.sqrt(item.distSq);
-        const fade = THREE.MathUtils.clamp(
-          1.0 - dist / effectiveRadius,
-          0.0,
-          1.0,
-        );
-        item.light.visible = true;
-        item.light.intensity = item.baseIntensity * fade * ptScale;
-        activeCount++;
-      } else {
-        item.light.visible = false;
+    for (let k = 0; k < POOL_LIGHT_COUNT; k++) {
+      activeVirtualItems[k] = null;
+    }
+
+    if (ptScale > 0.005) {
+      for (let i = 0; i < n && activeCount < POOL_LIGHT_COUNT; i++) {
+        const item = trackedLights[i];
+        if (item.distSq <= effectiveRadiusSq) {
+          const dist = Math.sqrt(item.distSq);
+          item.fade = item.light.userData?.skipAtmosphereCull
+            ? 1.0
+            : THREE.MathUtils.clamp(1.0 - dist / effectiveRadius, 0.0, 1.0);
+          activeVirtualItems[activeCount] = item;
+          activeCount++;
+        } else {
+          break;
+        }
       }
     }
+
     activePointLightCount = activeCount;
+    syncActivePoolLights();
   }
 
   function registerPointLights() {
@@ -363,20 +422,21 @@ export function createAtmosphereSystem(
     scene.updateMatrixWorld(true);
     scene.traverse((obj) => {
       if (obj instanceof THREE.PointLight || obj instanceof THREE.SpotLight) {
-        if (obj.userData?.skipAtmosphereCull) {
+        if (obj.userData?.isAtmospherePoolLight) {
           return;
         }
         const worldPos = new THREE.Vector3();
         obj.getWorldPosition(worldPos);
-        const baseIntensity = obj.intensity > 0 ? obj.intensity : 2.2;
-        obj.userData.baseIntensity = baseIntensity;
         obj.userData.worldPos = worldPos;
-        obj.castShadow = false; // Ensure point lights never allocate cube shadow maps
+        obj.castShadow = false;
+        // Disable all rendering layers on individual scene PointLights/SpotLights so WebGLRenderer
+        // never sees changing light counts when sub-groups toggle .visible; only the 6 fixed poolLights render!
+        obj.layers.disableAll();
         trackedLights.push({
           light: obj,
-          baseIntensity,
           worldPos,
           distSq: 0,
+          fade: 1.0,
         });
       }
     });
@@ -448,6 +508,7 @@ export function createAtmosphereSystem(
         hemiLight.groundColor.set('#3a2d4c');
         mountainRingGroup.visible = true;
       }
+      lightCullTimer = 1.0;
     },
     setPrivateWorldCelebrationFactor(factor: number) {
       const clamped = THREE.MathUtils.clamp(factor, 0, 1);
@@ -461,19 +522,20 @@ export function createAtmosphereSystem(
       skyUniforms.uTime.value = elapsedTime;
       skyMesh.position.set(playerPos.x, 0, playerPos.z);
 
-      // Periodic Dynamic PointLight Distance Culler (runs every 0.15s, or every frame during reveal Stage C)
+      // Periodic Virtual PointLight Distance Culler (runs every 0.12s, or every 0.05s during reveal Stage C)
       lightCullTimer += delta;
-      if (lightCullTimer >= (revealMod.active ? 0.05 : 0.15)) {
+      if (lightCullTimer >= (revealMod.active ? 0.05 : 0.12)) {
         lightCullTimer = 0;
         evaluatePointLightCulling(playerPos);
+      } else {
+        syncActivePoolLights();
       }
 
       if (privateMoonlightMode) {
         const cf = privateCelebrationFactor;
-        applyPrivateWorldColors();
-        sunLight.intensity = THREE.MathUtils.lerp(2.35, 3.95, cf);
-        hemiLight.intensity = THREE.MathUtils.lerp(1.28, 2.45, cf);
-        scene.environmentIntensity = THREE.MathUtils.lerp(0.88, 1.45, cf);
+        sunLight.intensity = THREE.MathUtils.lerp(2.25, 2.65, cf);
+        hemiLight.intensity = THREE.MathUtils.lerp(1.22, 1.52, cf);
+        scene.environmentIntensity = THREE.MathUtils.lerp(0.82, 0.95, cf);
         fog.color.lerpColors(
           privateMoonlightFogColor,
           privateFestivalFogColor,
@@ -575,6 +637,7 @@ export function createAtmosphereSystem(
       mountainMat.dispose();
       snowPeakMat.dispose();
       mountainGeos.forEach((g) => g.dispose());
+      poolLights.forEach((pl) => scene.remove(pl));
       scene.remove(
         skyMesh,
         mountainRingGroup,

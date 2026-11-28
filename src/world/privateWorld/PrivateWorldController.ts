@@ -142,7 +142,7 @@ export function createPrivateWorldController(
   let cameraPitch = -0.14; // Tilted slightly upward so the starry sky & constellations are immediately visible!
   let facingYaw = arrivalAnchor.defaultFacingYaw;
   let cameraDistance = 5.6;
-  const MIN_CAMERA_DISTANCE = 1.0;
+  const MIN_CAMERA_DISTANCE = 0.38;
   const MAX_CAMERA_DISTANCE = 38.0;
 
   // Seated camera gentle look-around offsets
@@ -209,6 +209,7 @@ export function createPrivateWorldController(
       } else if (nextMode === 'PROPOSAL_SEQUENCE') {
         // Keep full player movement and camera freedom active while the kneeling mist figure appears!
         avatar.group.visible = true;
+        avatar.setFirstPersonVisibility(false);
         const tState = interactionSystem.getTelescopeState();
         callbacks.onTelescopeStateChange?.(
           false,
@@ -221,6 +222,7 @@ export function createPrivateWorldController(
         callbacks.onProposalStateChange?.(interactionSystem.getProposalState());
       } else if (nextMode === 'NONE') {
         avatar.group.visible = true;
+        avatar.setFirstPersonVisibility(false);
         const tState = interactionSystem.getTelescopeState();
         if (prevMode === 'TELESCOPE') {
           callbacks.onTelescopeStateChange?.(
@@ -268,14 +270,27 @@ export function createPrivateWorldController(
       }
     }
 
+    if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+      e.preventDefault();
+      if (document.activeElement instanceof HTMLButtonElement) {
+        document.activeElement.blur();
+      }
+      if (interactionSystem.getMode() === 'PROPOSAL_SEQUENCE') {
+        interactionSystem.advanceProposalMessage();
+      }
+      return;
+    }
+
     if (
       interactionSystem.getMode() === 'PROPOSAL_SEQUENCE' &&
-      (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')
+      e.code === 'Space'
     ) {
-      if (interactionSystem.advanceProposalMessage()) {
-        e.preventDefault();
-        return;
+      e.preventDefault();
+      if (document.activeElement instanceof HTMLButtonElement) {
+        document.activeElement.blur();
       }
+      interactionSystem.advanceProposalMessage();
+      return;
     }
 
     if (e.code === 'KeyE') {
@@ -285,15 +300,15 @@ export function createPrivateWorldController(
       }
     }
 
-    // Keyboard Zoom In (+ / =) and Zoom Out (- / _)
+    // Keyboard Zoom In (+ / =) and Zoom Out (- / _) with increased zoom intensity
     if (e.code === 'Equal' || e.code === 'NumpadAdd') {
       e.preventDefault();
-      applyCameraZoom(-1.6);
+      applyCameraZoom(-2.4);
       return;
     }
     if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
       e.preventDefault();
-      applyCameraZoom(1.6);
+      applyCameraZoom(2.4);
       return;
     }
 
@@ -400,7 +415,13 @@ export function createPrivateWorldController(
       cameraYaw = wrapAnglePi(cameraYaw - panDx * 0.0042);
       return;
     }
-    const zoomStep = e.deltaY * (cameraDistance > 12.0 ? 0.012 : 0.006);
+    const zoomStep =
+      e.deltaY *
+      (cameraDistance > 12.0
+        ? 0.02
+        : cameraDistance < 3.0
+          ? 0.0085
+          : 0.013);
     applyCameraZoom(zoomStep);
   };
 
@@ -570,8 +591,8 @@ export function createPrivateWorldController(
           teleportTo(19.6, 15.8, 0.72);
           cameraViewPreset = 'PHOTO_CLOSEUP';
         }
-        cameraDistance = 1.65;
-        cameraPitch = -0.26;
+        cameraDistance = 0.95;
+        cameraPitch = -0.24;
       } else if (preset === 'BIRDS_EYE') {
         // Grand zoomed-out bird's-eye / panoramic view of the entire 360° Memory Sky, floral arch & Star-Heart
         const distToGarden = Math.hypot(
@@ -628,18 +649,18 @@ export function createPrivateWorldController(
 
       const mode = interactionSystem.getMode();
 
-      // Dynamic telephoto FOV when zoomed in close (< 3.0m) to inspect the 360° Memory Sky photos,
-      // and slightly wider panoramic FOV (64°) when zoomed out to bird's-eye overview
+      // Dynamic high-magnification telephoto FOV when zoomed in (< 4.6m) to inspect the 360° Memory Sky photos clearly
+      // (scales down to 10° FOV at MIN_CAMERA_DISTANCE for 6x optical zoom magnification!)
       let desiredFov = 60.0;
       if (mode === 'TELESCOPE') {
         desiredFov = 34.0;
-      } else if (cameraDistance < 3.2) {
+      } else if (cameraDistance < 4.6) {
         const closeT = THREE.MathUtils.clamp(
-          (3.2 - cameraDistance) / (3.2 - MIN_CAMERA_DISTANCE),
+          (4.6 - cameraDistance) / (4.6 - MIN_CAMERA_DISTANCE),
           0,
           1,
         );
-        desiredFov = THREE.MathUtils.lerp(60.0, 28.0, closeT);
+        desiredFov = THREE.MathUtils.lerp(60.0, 10.0, Math.pow(closeT, 1.12));
       } else if (cameraDistance > 14.0) {
         const wideT = THREE.MathUtils.clamp(
           (cameraDistance - 14.0) / 18.0,
@@ -649,7 +670,7 @@ export function createPrivateWorldController(
         desiredFov = THREE.MathUtils.lerp(60.0, 65.0, wideT);
       }
       if (Math.abs(camera.fov - desiredFov) > 0.02) {
-        camera.fov = dampValue(camera.fov, desiredFov, 9.5, delta);
+        camera.fov = dampValue(camera.fov, desiredFov, 11.5, delta);
         camera.updateProjectionMatrix();
       }
 
@@ -818,6 +839,8 @@ export function createPrivateWorldController(
         tState.discoveredMask,
       );
 
+      avatar.group.visible = true;
+      avatar.setFirstPersonVisibility(false);
       avatar.group.position.copy(playerPos);
       avatar.group.rotation.set(0, facingYaw, 0);
       avatar.updateAnimation(

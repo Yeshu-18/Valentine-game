@@ -325,6 +325,7 @@ export default function App() {
     }
 
     if (storyPhase === 'EPILOGUE') {
+      controllerRef.current?.setActive(false);
       if (heartIslandGroupRef.current) {
         heartIslandGroupRef.current.visible = false;
       }
@@ -345,6 +346,7 @@ export default function App() {
       }
     } else if (storyPhase === 'DREAM_WORLD') {
       privateWorldControllerRef.current?.setActive(false);
+      controllerRef.current?.setActive(true);
       if (privateWorldSceneRef.current) {
         privateWorldSceneRef.current.resetPathLighting();
         privateWorldSceneRef.current.group.visible = false;
@@ -354,6 +356,7 @@ export default function App() {
       }
       atmosphereRef.current?.setPrivateWorldMoonlightMode(false, false);
     } else {
+      controllerRef.current?.setActive(false);
       privateWorldControllerRef.current?.setActive(false);
     }
   }, [storyPhase]);
@@ -439,7 +442,7 @@ export default function App() {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.95;
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.35),
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.25),
     );
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -543,7 +546,8 @@ export default function App() {
       ),
       portraitExhibits: dreamCastle.floor3Rooms.getInteractivePortraitExhibits(),
       partitionMeshes: dreamCastle.floor3Rooms.partitionMeshes,
-      canActivate: () => !brickWorkshop.isActive(),
+      canActivate: () =>
+        storyPhaseRef.current === 'DREAM_WORLD' && !brickWorkshop.isActive(),
     });
     placementToolRef.current = galleryPlacementTool;
 
@@ -567,27 +571,52 @@ export default function App() {
     // 3B. Register all scene PointLights/SpotLights into the Dynamic PointLight Distance Culler (<= 10 active)
     atmosphere.registerPointLights();
 
-    // 3C. Shadow Caster Discipline: disable castShadow on tiny decorative meshes (< 0.35m radius)
+    // 3C. Shadow Caster Discipline & Transmission Pass Elimination:
+    // - Disable castShadow on small decorative meshes (< 0.75m radius) to halve directional shadow map draw calls
+    // - Convert MeshPhysicalMaterial transmission (> 0) to standard transparent alpha + env reflection so Three.js
+    //   WebGLRenderer never runs a second full-scene 1024x1024 RGBA16F renderTransmissionPass + mipmap generation every frame
     const avatarSet = new Set<THREE.Object3D>();
     avatar.group.traverse((c) => avatarSet.add(c));
     scene.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && obj.castShadow && !avatarSet.has(obj)) {
-        const geo = obj.geometry;
-        if (geo) {
-          if (!geo.boundingSphere) {
-            geo.computeBoundingSphere();
+      if (obj instanceof THREE.Mesh) {
+        const mats = Array.isArray(obj.material)
+          ? obj.material
+          : obj.material
+            ? [obj.material]
+            : [];
+        for (let m = 0; m < mats.length; m++) {
+          const mat = mats[m];
+          if (
+            mat instanceof THREE.MeshPhysicalMaterial &&
+            mat.transmission > 0
+          ) {
+            if (!mat.transparent) {
+              mat.transparent = true;
+              mat.opacity = Math.max(0.32, 1.0 - mat.transmission * 0.55);
+            }
+            mat.transmission = 0;
+            mat.needsUpdate = true;
           }
-          if (geo.boundingSphere) {
-            const maxScale = Math.max(
-              Math.abs(obj.scale.x),
-              Math.abs(obj.scale.y),
-              Math.abs(obj.scale.z),
-            );
-            const worldRadius = geo.boundingSphere.radius * maxScale;
-            if (worldRadius < 0.35) {
-              obj.castShadow = false;
-              if (worldRadius < 0.22) {
-                obj.receiveShadow = false;
+        }
+
+        if (obj.castShadow && !avatarSet.has(obj)) {
+          const geo = obj.geometry;
+          if (geo) {
+            if (!geo.boundingSphere) {
+              geo.computeBoundingSphere();
+            }
+            if (geo.boundingSphere) {
+              const maxScale = Math.max(
+                Math.abs(obj.scale.x),
+                Math.abs(obj.scale.y),
+                Math.abs(obj.scale.z),
+              );
+              const worldRadius = geo.boundingSphere.radius * maxScale;
+              if (worldRadius < 0.75) {
+                obj.castShadow = false;
+                if (worldRadius < 0.35) {
+                  obj.receiveShadow = false;
+                }
               }
             }
           }
@@ -673,6 +702,7 @@ export default function App() {
       heartIslandWorldGroup.visible = false;
       privateWorldScene.group.visible = true;
       atmosphere.setPrivateWorldMoonlightMode(true, false);
+      playerController.setActive(false);
       privateWorldController.resetToArrivalShore();
       privateWorldController.setActive(true);
       setPrivateWorldTelemetry(privateWorldController.getTelemetry());
@@ -681,6 +711,7 @@ export default function App() {
       privateWorldScene.group.visible = false;
       atmosphere.setPrivateWorldMoonlightMode(false, false);
       privateWorldController.setActive(false);
+      playerController.setActive(storyPhaseRef.current === 'DREAM_WORLD');
     }
 
     const revealDirector = createDreamWorldRevealDirector({
@@ -785,6 +816,7 @@ export default function App() {
     let hudFastTimer = 0;
     let visibilityCullTimer = 0.15;
     let idleFrameParity = 0;
+    let lastPrivateDiscreteSig = '';
 
     const gardenCenterW = castleLocalToWorld(25.0, 24.0);
     const forestCenterW = castleLocalToWorld(64.0, 12.0);
@@ -829,12 +861,40 @@ export default function App() {
         composer.render();
 
         hudFastTimer += delta;
-        if (hudFastTimer >= 0.12) {
+        if (hudFastTimer >= 0.1) {
           hudFastTimer = 0;
-          setPrivateWorldTelemetry(privateWorldController.getTelemetry());
-          setPrivatePathTelemetry(
-            privateWorldScene.getPathLightingTelemetry(),
-          );
+          const nextPriv = privateWorldController.getTelemetry();
+          const ps = nextPriv.proposalState;
+          const tv = nextPriv.telescopeView;
+          const privSig = [
+            nextPriv.regionName,
+            nextPriv.regionSubtitle,
+            nextPriv.nearReturnGate ? 1 : 0,
+            nextPriv.isTopDownView ? 1 : 0,
+            nextPriv.cameraViewPreset,
+            nextPriv.activeInteractionPrompt?.id ?? '',
+            nextPriv.activeInteractionPrompt?.actionLabel ?? '',
+            nextPriv.interactionMode,
+            nextPriv.connectedSkyNodesCount,
+            nextPriv.discoveredLettersMask ?? 0,
+            tv?.focusedNodeIndex ?? -1,
+            ps?.phase ?? '',
+            ps?.messageIndex ?? -1,
+            ps?.currentMessageText ?? '',
+            ps?.hasCompletedOnce ? 1 : 0,
+            Math.round((ps?.constellationRevealProgress ?? 0) * 20),
+            Math.round((ps?.celebrationProgress ?? 0) * 10),
+          ].join('|');
+
+          if (privSig !== lastPrivateDiscreteSig) {
+            lastPrivateDiscreteSig = privSig;
+            setPrivateWorldTelemetry(nextPriv);
+            if (import.meta.env.DEV) {
+              setPrivatePathTelemetry(
+                privateWorldScene.getPathLightingTelemetry(),
+              );
+            }
+          }
         }
 
         if (isSoftwareGl) {
@@ -876,8 +936,13 @@ export default function App() {
       }
 
       playerController.update(delta, elapsed);
-      galleryPlacementTool.update();
       const playerPos = playerController.getPosition();
+      const distCastleForToolSq =
+        (playerPos.x - dreamCastle.nav.originX) ** 2 +
+        (playerPos.z - dreamCastle.nav.originZ) ** 2;
+      if (distCastleForToolSq <= 55.0 * 55.0) {
+        galleryPlacementTool.update();
+      }
       const isIdle = playerController.isCompletelyIdle();
 
       // Periodic District Detail Sub-Group Distance Visibility Culling (> 135m)
@@ -901,6 +966,11 @@ export default function App() {
         ancientForest.forestStream.group.visible = showForestProps;
         ancientForest.ancientRuins.group.visible = showForestProps;
         ancientForest.treeDetail.group.visible = showForestProps;
+
+        const distBrickSq =
+          (playerPos.x - -80.0) ** 2 + (playerPos.z - 5.0) ** 2;
+        brickWorkshop.group.visible =
+          brickWorkshop.isActive() || distBrickSq <= 165.0 * 165.0;
       }
 
       // Skip redundant post-processing passes & distant ambient updates on alternating frames when completely idle (> 1s)
@@ -908,7 +978,11 @@ export default function App() {
       if (shouldRenderPass) {
         enchantedGarden.update(delta, elapsed, playerPos);
         ancientForest.update(delta, elapsed, playerPos);
-        centralPlaza.update(elapsed);
+        const distPlazaSq =
+          playerPos.x * playerPos.x + playerPos.z * playerPos.z;
+        if (distPlazaSq <= 95.0 * 95.0) {
+          centralPlaza.update(elapsed);
+        }
         distantLandmarks.update(elapsed);
         vegetation.update(elapsed);
         islandTerrain.update(elapsed);
@@ -1158,8 +1232,8 @@ export default function App() {
 
       {/* #9 Mystery Box ("HARSHA" Key) & #10 Castle Gate Unsealing Cinematic Captions */}
       {telemetry.mysteryCaption && (
-        <div className="pointer-events-auto absolute top-14 left-1/2 -translate-x-1/2 z-30 w-full max-w-xl px-4">
-          <div className="flex flex-col items-center gap-2.5 bg-slate-950/92 border border-amber-300/45 rounded-2xl px-7 py-4 text-center shadow-2xl">
+        <div className="pointer-events-auto absolute bottom-6 left-1/2 -translate-x-1/2 z-30 w-full max-w-3xl px-4">
+          <div className="flex flex-col items-center gap-2 bg-slate-950/92 border border-amber-300/45 rounded-2xl px-8 py-3.5 text-center shadow-2xl">
             <div className="flex items-center gap-2 text-xs font-semibold tracking-widest uppercase text-amber-300">
               <KeyRound className="w-3.5 h-3.5" />
               <span>{telemetry.mysteryCaption.speaker}</span>
@@ -1172,7 +1246,7 @@ export default function App() {
             <p className="text-base leading-relaxed text-amber-50 font-serif italic">
               {telemetry.mysteryCaption.line}
             </p>
-            <div className="mt-1 pt-2.5 border-t border-white/10 w-full flex items-center justify-between text-xs text-slate-300">
+            <div className="mt-0.5 pt-2 border-t border-white/10 w-full flex items-center justify-between text-xs text-slate-300">
               <button
                 type="button"
                 onClick={() => controllerRef.current?.skipDialogueOrCinematic()}
@@ -1201,8 +1275,8 @@ export default function App() {
 
       {/* #8 Broom Flight Narrative Captions ("I want you beside me.") */}
       {!telemetry.mysteryCaption && telemetry.flightCaption && (
-        <div className="pointer-events-auto absolute top-14 left-1/2 -translate-x-1/2 z-30 w-full max-w-xl px-4">
-          <div className="flex flex-col items-center gap-2.5 bg-slate-950/90 border border-violet-300/45 rounded-2xl px-7 py-4 text-center shadow-2xl">
+        <div className="pointer-events-auto absolute bottom-6 left-1/2 -translate-x-1/2 z-30 w-full max-w-3xl px-4">
+          <div className="flex flex-col items-center gap-2 bg-slate-950/90 border border-violet-300/45 rounded-2xl px-8 py-3.5 text-center shadow-2xl">
             <div className="flex items-center gap-2 text-xs font-semibold tracking-widest uppercase text-violet-300">
               <Wind className="w-3.5 h-3.5" />
               <span>Flight Over Heart Island • Yeshwanth to Harsha</span>
@@ -1215,7 +1289,7 @@ export default function App() {
             <p className="text-base leading-relaxed text-amber-50 font-serif italic">
               {telemetry.flightCaption.line}
             </p>
-            <div className="mt-1 pt-2.5 border-t border-white/10 w-full flex items-center justify-between text-xs text-slate-300">
+            <div className="mt-0.5 pt-2 border-t border-white/10 w-full flex items-center justify-between text-xs text-slate-300">
               <button
                 type="button"
                 onClick={() => controllerRef.current?.skipDialogueOrCinematic()}
@@ -1246,8 +1320,8 @@ export default function App() {
       {!telemetry.mysteryCaption &&
         !telemetry.flightCaption &&
         telemetry.schoolBanner && (
-          <div className="pointer-events-auto absolute top-14 left-1/2 -translate-x-1/2 z-30 w-full max-w-xl px-4">
-            <div className="flex flex-col items-center gap-2 bg-slate-950/92 border border-amber-300/45 rounded-2xl px-6 py-4 text-center shadow-2xl">
+          <div className="pointer-events-auto absolute bottom-6 left-1/2 -translate-x-1/2 z-30 w-full max-w-3xl px-4">
+            <div className="flex flex-col items-center gap-1.5 bg-slate-950/92 border border-amber-300/45 rounded-2xl px-8 py-3.5 text-center shadow-2xl">
               <div className="flex items-center gap-2 text-xs font-semibold tracking-widest uppercase text-amber-300">
                 <Wand2 className="w-3.5 h-3.5" />
                 <span>{telemetry.schoolBanner.subtitle}</span>
@@ -1272,7 +1346,7 @@ export default function App() {
               <p className="text-base leading-relaxed text-amber-100/95 font-serif italic">
                 {telemetry.schoolBanner.message}
               </p>
-              <div className="mt-1 pt-2.5 border-t border-white/10 w-full flex items-center justify-between text-xs text-slate-300">
+              <div className="mt-0.5 pt-2 border-t border-white/10 w-full flex items-center justify-between text-xs text-slate-300">
                 <button
                   type="button"
                   onClick={() =>

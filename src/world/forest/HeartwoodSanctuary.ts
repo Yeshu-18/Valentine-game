@@ -10,6 +10,10 @@ import {
 } from '../ProceduralKit';
 import { CircleCollider } from '../VegetationSystem';
 import {
+  HEARTWOOD_LAKE_MEMORY_CANDIDATES,
+  resolveFirstAvailableImageUrl,
+} from '../photoLocationsConfig';
+import {
   FOREST_LAKE_LOCAL_POS,
   FOREST_SEED,
   HEARTWOOD_SANCTUARY_LOCAL_POS,
@@ -441,11 +445,13 @@ const LakeSubsurfaceMemoryShader = {
       float localX = dot(relXZ, uRightXZ) / (uMemoryRadius * max(0.5, uPhotoAspect));
       float localY = dot(relXZ, uForwardXZ) / uMemoryRadius;
       vec2 memCoord = vec2(localX, localY);
+      vec2 absCoord = abs(memCoord);
+      float rectDist = max(absCoord.x, absCoord.y);
       float ellipDist = length(memCoord);
       float worldDistToFocal = length(relXZ);
 
       // 2. Calming water turbulence inside the memory zone
-      float inMemoryZone = 1.0 - smoothstep(0.45, 1.45, ellipDist);
+      float inMemoryZone = 1.0 - smoothstep(0.85, 1.35, rectDist);
       float localTurbulence = mix(1.0, uDistortion, inMemoryZone * step(0.001, uRevealProgress));
 
       // 3. Natural water wave displacement & concentric memory ripples
@@ -483,43 +489,48 @@ const LakeSubsurfaceMemoryShader = {
       vec3 waterBaseColor = mix(deepWaterCol, shallowWaterCol, texReflect.g * 0.65 + 0.2);
       waterBaseColor = mix(waterBaseColor, texReflect * vec3(0.75, 0.92, 1.0), 0.42);
 
-      // 5. Sub-Surface Photograph Emergence, Crystal-Clear Peak & Warm Golden Glow Rim
+      // 5. Sub-Surface Photograph Emergence, Crystal-Clear Full-Frame Peak & Warm Golden Glow Rim
       float photoPresence = 0.0;
       float goldenRimHighlight = 0.0;
-      if (uRevealProgress > 0.001 && ellipDist < 1.55) {
+      if (uRevealProgress > 0.001 && rectDist < 1.25) {
         float fbmVal = fbm(memCoord * 2.5 + vec2(uTime * 0.05, -uTime * 0.04));
 
-        // Gentle UV wave refraction: calms during emergence so the photo is crystal-clear at peak
+        // Gentle UV wave refraction: dampens near the outer border so the full torn-paper frame is never clipped
+        float borderWaveDamp = 1.0 - smoothstep(0.76, 0.94, rectDist);
         vec2 waveOffset = vec2(
           sin(memCoord.y * 8.5 + uTime * 1.45) + cos(ellipDist * 13.0 - uTime * 3.0) * uDissolveProgress * 1.2,
           cos(memCoord.x * 8.5 - uTime * 1.35) + sin(ellipDist * 13.0 - uTime * 3.0) * uDissolveProgress * 1.2
-        ) * (0.015 * uDistortion);
+        ) * (0.012 * uDistortion * borderWaveDamp);
 
-        vec2 photoUV = memCoord * 0.5 + 0.5 + waveOffset;
-        vec3 photoRGB = texture2D(uPhotoMap, clamp(photoUV, 0.01, 0.99)).rgb;
+        // Map the entire [0, 1] x [0, 1] photograph cleanly inside [-0.95, 0.95] so 100% of the borders and corners are visible
+        vec2 photoUV = (memCoord / 0.95) * 0.5 + 0.5 + waveOffset;
+        vec3 photoRGB = texture2D(uPhotoMap, clamp(photoUV, 0.0, 1.0)).rgb;
 
         // Enhance color richness and clarity so the photograph reads vividly in the water
         vec3 vividPhoto = clamp(pow(max(photoRGB, vec3(0.001)), vec3(0.90)) * 1.14, 0.0, 1.0);
         float lum = dot(vividPhoto, vec3(0.299, 0.587, 0.114));
 
-        // Elliptical + multi-octave FBM soft edge mask (zero rectangular borders)
-        float noisyDist = ellipDist + (fbmVal - 0.5) * 0.28 + dissolveWave * 0.12;
-        float activeRadius = mix(1.04, 0.06, pow(uDissolveProgress, 1.2));
-        float edgeFeather = 1.0 - smoothstep(activeRadius - 0.34, activeRadius + 0.06, noisyDist);
+        // Full-frame rounded-rectangle mask that preserves all 4 corners and borders of the photograph
+        vec2 cornerExcess = max(absCoord - vec2(0.92), 0.0);
+        float boxMetric = rectDist + length(cornerExcess) * 0.18;
+        float outerNoise = (fbmVal - 0.5) * 0.08 * smoothstep(0.92, 1.08, boxMetric);
+        float noisyDist = boxMetric + outerNoise + dissolveWave * 0.12;
+        float activeRadius = mix(1.01, 0.06, pow(uDissolveProgress, 1.2));
+        float edgeFeather = 1.0 - smoothstep(activeRadius - 0.05, activeRadius + 0.05, noisyDist);
 
-        // Warm golden glow rim around the organic boundary of the water reflection
-        float innerRim = smoothstep(activeRadius - 0.42, activeRadius - 0.14, noisyDist);
-        float outerRim = 1.0 - smoothstep(activeRadius - 0.14, activeRadius + 0.08, noisyDist);
+        // Warm golden glow rim around the full rectangular boundary of the water reflection
+        float innerRim = smoothstep(activeRadius - 0.10, activeRadius - 0.02, noisyDist);
+        float outerRim = 1.0 - smoothstep(activeRadius - 0.01, activeRadius + 0.09, noisyDist);
         goldenRimHighlight = innerRim * outerRim * uRevealProgress * (1.0 - uDissolveProgress * 0.75);
 
         // Luminance development: highlights surface first, then full-color midtones & shadows lock in clearly
-        float lumSignal = clamp(lum * 1.15 + (1.0 - ellipDist * 0.45) * 0.52 + fbmVal * 0.24, 0.0, 1.7);
+        float lumSignal = clamp(lum * 1.15 + (1.0 - rectDist * 0.35) * 0.55 + fbmVal * 0.24, 0.0, 1.7);
         float devThreshold = (1.0 - uEmergencePhase) * 1.25;
         float rawLumMask = smoothstep(devThreshold - 0.32, devThreshold + 0.18, lumSignal);
-        float lumMask = mix(rawLumMask, 1.0, smoothstep(0.28, 0.76, uEmergencePhase));
+        float lumMask = mix(rawLumMask, 1.0, smoothstep(0.24, 0.72, uEmergencePhase));
 
-        // Crystal-clear vivid blend (up to 93% clarity in the water)
-        float subSurfaceBlend = clamp(edgeFeather * lumMask * uRevealProgress * 0.93, 0.0, 0.94);
+        // Crystal-clear vivid blend (up to 95% clarity in the water)
+        float subSurfaceBlend = clamp(edgeFeather * lumMask * uRevealProgress * 0.95, 0.0, 0.96);
         photoPresence = subSurfaceBlend;
 
         // Warm golden-sunlit water tint with subtle caustics
@@ -529,7 +540,7 @@ const LakeSubsurfaceMemoryShader = {
 
         waterBaseColor = mix(waterBaseColor, subSurfacePhoto, subSurfaceBlend);
         // Add warm golden glow rim around the revealed memory reflection
-        vec3 goldenRimCol = mix(vec3(1.0, 0.84, 0.38), vec3(1.0, 0.95, 0.72), 0.5 + 0.5 * sin(uTime * 2.6 + ellipDist * 4.0));
+        vec3 goldenRimCol = mix(vec3(1.0, 0.84, 0.38), vec3(1.0, 0.95, 0.72), 0.5 + 0.5 * sin(uTime * 2.6 + rectDist * 4.0));
         waterBaseColor += goldenRimCol * goldenRimHighlight * 0.68;
       }
 
@@ -569,9 +580,11 @@ const LakeSubsurfaceMemoryShader = {
         finalColor += fireflyCol * fGlow * uFireflyGlow;
       }
 
-      // Soft shoreline alpha feathering at outer rim of the lake reflection disc
+      // Soft shoreline alpha feathering at outer rim of the lake reflection disc (never clipping active photo)
       float rimDist = length((vUv - vec2(0.5)) * 2.0);
-      float rimAlpha = 1.0 - smoothstep(0.80, 1.0, rimDist);
+      float baseRimAlpha = 1.0 - smoothstep(0.82, 1.0, rimDist);
+      float photoRimAlpha = 1.0 - smoothstep(0.96, 1.0, rimDist);
+      float rimAlpha = mix(baseRimAlpha, photoRimAlpha, clamp(photoPresence * 1.25, 0.0, 1.0));
       float activeBoost = max(photoPresence * 0.34, goldenRimHighlight * 0.28);
       float alpha = clamp((0.68 + fresnel * 0.16 + activeBoost) * rimAlpha, 0.0, 0.97);
 
@@ -823,7 +836,7 @@ export function createHeartwoodSanctuarySystem(): HeartwoodSanctuaryBundle {
     uMemoryCenterXZ: { value: new THREE.Vector2(lakeW.x, lakeW.z) },
     uForwardXZ: { value: new THREE.Vector2(0, -1) },
     uRightXZ: { value: new THREE.Vector2(1, 0) },
-    uMemoryRadius: { value: 2.85 },
+    uMemoryRadius: { value: 2.55 },
     uRevealProgress: { value: 0.0 },
     uEmergencePhase: { value: 0.0 },
     uDissolveProgress: { value: 0.0 },
@@ -1086,17 +1099,18 @@ export function createHeartwoodSanctuarySystem(): HeartwoodSanctuaryBundle {
     shoreForwardXZ.x,
   );
 
-  // Place the sub-surface memory photograph toward the clean FAR-RIGHT / END portion of the existing lake
+  // Place the sub-surface memory photograph comfortably inside the clean open water of the lake
+  // so its full rectangular borders are never clipped by the shoreline rim
   const lakeFocalPoint = new THREE.Vector3(
-    lakeW.x + shoreForwardXZ.x * 1.95 + shoreRightXZ.x * 2.55,
+    lakeW.x + shoreForwardXZ.x * 1.25 + shoreRightXZ.x * 1.45,
     lakeWaterY + 0.015,
-    lakeW.z + shoreForwardXZ.y * 1.95 + shoreRightXZ.y * 2.55,
+    lakeW.z + shoreForwardXZ.y * 1.25 + shoreRightXZ.y * 1.45,
   );
   lakeSubsurfaceUniforms.uMemoryCenterXZ.value.set(
     lakeFocalPoint.x,
     lakeFocalPoint.z,
   );
-  lakeSubsurfaceUniforms.uMemoryRadius.value = 2.85;
+  lakeSubsurfaceUniforms.uMemoryRadius.value = 2.55;
 
   const capturedPlayerShorePos = new THREE.Vector3().copy(lakeMoonFlowerPos);
   const viewerForwardXZ = new THREE.Vector2().copy(shoreForwardXZ);
@@ -1521,44 +1535,37 @@ export function createHeartwoodSanctuarySystem(): HeartwoodSanctuaryBundle {
     ctx.clearRect(0, 0, s, s);
 
     ctx.save();
-    // Elliptical organic radial clip + soft alpha feathering (zero hard rectangle)
-    const radGrad = ctx.createRadialGradient(
-      s * 0.5,
-      s * 0.5,
-      s * 0.08,
-      s * 0.5,
-      s * 0.5,
-      s * 0.47,
-    );
-    radGrad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
-    radGrad.addColorStop(0.58, 'rgba(224, 242, 254, 0.92)');
-    radGrad.addColorStop(0.82, 'rgba(125, 211, 252, 0.38)');
-    radGrad.addColorStop(1.0, 'rgba(14, 116, 144, 0.0)');
-
     if (sourceImg) {
-      const drawW = s;
-      const drawH = s / Math.max(0.6, aspect);
+      const pad = s * 0.05;
+      const availW = s - pad * 2;
+      const drawW = availW;
+      const drawH = availW / Math.max(0.6, aspect);
+      const offsetX = pad;
       const offsetY = (s - drawH) * 0.5;
-      ctx.drawImage(sourceImg, 0, offsetY, drawW, drawH);
-      ctx.globalCompositeOperation = 'destination-in';
-      ctx.fillStyle = radGrad;
-      ctx.fillRect(0, 0, s, s);
-      // Warm golden glow rim on fallback canvas
-      ctx.globalCompositeOperation = 'source-over';
-      const rimGrad = ctx.createRadialGradient(
+
+      // Soft warm golden outer glow behind the full unclipped photograph
+      ctx.shadowColor = 'rgba(253, 224, 71, 0.65)';
+      ctx.shadowBlur = s * 0.04;
+      ctx.drawImage(sourceImg, offsetX, offsetY, drawW, drawH);
+      ctx.shadowBlur = 0;
+
+      // Subtle golden rim framing the full rectangular image without cutting off any borders or corners
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.52)';
+      ctx.lineWidth = Math.max(2, s * 0.008);
+      ctx.strokeRect(offsetX, offsetY, drawW, drawH);
+    } else {
+      const radGrad = ctx.createRadialGradient(
         s * 0.5,
         s * 0.5,
-        s * 0.34,
+        s * 0.08,
         s * 0.5,
         s * 0.5,
         s * 0.47,
       );
-      rimGrad.addColorStop(0.0, 'rgba(251, 191, 36, 0.0)');
-      rimGrad.addColorStop(0.55, 'rgba(253, 224, 71, 0.45)');
-      rimGrad.addColorStop(1.0, 'rgba(251, 191, 36, 0.0)');
-      ctx.fillStyle = rimGrad;
-      ctx.fillRect(0, 0, s, s);
-    } else {
+      radGrad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+      radGrad.addColorStop(0.58, 'rgba(224, 242, 254, 0.92)');
+      radGrad.addColorStop(0.82, 'rgba(125, 211, 252, 0.38)');
+      radGrad.addColorStop(1.0, 'rgba(14, 116, 144, 0.0)');
       ctx.fillStyle = radGrad;
       ctx.fillRect(0, 0, s, s);
     }
@@ -1600,38 +1607,43 @@ export function createHeartwoodSanctuarySystem(): HeartwoodSanctuaryBundle {
   fallbackSubsurfaceMesh.name = 'LakeSubsurfaceMemoryFallbackMesh';
   group.add(fallbackSubsurfaceMesh);
 
-  // Load the lake photograph asynchronously and preserve its natural aspect ratio
+  // Load the lake photograph asynchronously (checking /assets/harsha/lake-memory.jpg first, then fallback)
   const photoTexLoader = new THREE.TextureLoader();
-  photoTexLoader.load(
-    '/assets/vistas/art_aurora_lake.jpg',
-    (loadedTex) => {
-      loadedTex.colorSpace = THREE.SRGBColorSpace;
-      loadedTex.minFilter = THREE.LinearFilter;
-      loadedTex.magFilter = THREE.LinearFilter;
-      tracker.trackTex(loadedTex);
+  resolveFirstAvailableImageUrl(HEARTWOOD_LAKE_MEMORY_CANDIDATES).then(
+    (resolvedUrl) => {
+      const targetUrl = resolvedUrl || '/assets/vistas/art_aurora_lake.jpg';
+      photoTexLoader.load(
+        targetUrl,
+        (loadedTex) => {
+          loadedTex.colorSpace = THREE.SRGBColorSpace;
+          loadedTex.minFilter = THREE.LinearFilter;
+          loadedTex.magFilter = THREE.LinearFilter;
+          tracker.trackTex(loadedTex);
 
-      const img = loadedTex.image as
-        | {
-            naturalWidth?: number;
-            naturalHeight?: number;
-            width?: number;
-            height?: number;
-          }
-        | undefined;
-      const w = img?.naturalWidth || img?.width || 1536;
-      const h = img?.naturalHeight || img?.height || 1024;
-      const aspect = w > 0 && h > 0 ? w / h : 1.5;
+          const img = loadedTex.image as
+            | {
+                naturalWidth?: number;
+                naturalHeight?: number;
+                width?: number;
+                height?: number;
+              }
+            | undefined;
+          const w = img?.naturalWidth || img?.width || 1536;
+          const h = img?.naturalHeight || img?.height || 1024;
+          const aspect = w > 0 && h > 0 ? w / h : 1.5;
 
-      lakeSubsurfaceUniforms.uPhotoAspect.value = aspect;
-      lakeSubsurfaceUniforms.uPhotoMap.value = loadedTex;
-      renderFeatheredFallbackCanvas(
-        loadedTex.image as CanvasImageSource,
-        aspect,
+          lakeSubsurfaceUniforms.uPhotoAspect.value = aspect;
+          lakeSubsurfaceUniforms.uPhotoMap.value = loadedTex;
+          renderFeatheredFallbackCanvas(
+            loadedTex.image as CanvasImageSource,
+            aspect,
+          );
+        },
+        undefined,
+        () => {
+          // Graceful fallback on texture load error: procedural canvas texture remains active
+        },
       );
-    },
-    undefined,
-    () => {
-      // Graceful fallback on texture load error: procedural canvas texture remains active
     },
   );
 
@@ -2708,12 +2720,12 @@ export function createHeartwoodSanctuarySystem(): HeartwoodSanctuaryBundle {
       viewerForwardXZ.set(dirX, dirZ).normalize();
       viewerRightXZ.set(-viewerForwardXZ.y, viewerForwardXZ.x).normalize();
 
-      // Place the sub-surface memory photograph deterministically in the clean FAR-RIGHT / END
-      // water zone of the lake so it is never obstructed by terrain, trees, or shoreline rocks
+      // Place the sub-surface memory photograph deterministically in the clean open water
+      // zone of the lake so its full rectangular borders are never cut off by shoreline edges
       lakeFocalPoint.set(
-        lakeW.x + shoreForwardXZ.x * 1.95 + shoreRightXZ.x * 2.55,
+        lakeW.x + shoreForwardXZ.x * 1.25 + shoreRightXZ.x * 1.45,
         lakeWaterY + 0.015,
-        lakeW.z + shoreForwardXZ.y * 1.95 + shoreRightXZ.y * 2.55,
+        lakeW.z + shoreForwardXZ.y * 1.25 + shoreRightXZ.y * 1.45,
       );
       lakeRippleMesh.position.set(
         lakeFocalPoint.x,
@@ -2737,23 +2749,21 @@ export function createHeartwoodSanctuarySystem(): HeartwoodSanctuaryBundle {
         capturedPlayerShorePos.z + viewerForwardXZ.y * 2.2,
       );
 
-      // 2. High three-quarter / top view (1.5s - 6.5s) showing:
-      //    - the player near the shoreline
-      //    - the clean lake water surface
-      //    - the crystal-clear photograph emerging in the far-right/end section of the lake
+      // 2. High three-quarter / top view (1.5s - 6.5s) framing the entire rectangular photograph
+      //    and its borders clearly in the open lake water with comfortable margin
       highCamPos.set(
         capturedPlayerShorePos.x -
-          viewerForwardXZ.x * 2.6 -
-          viewerRightXZ.x * 0.85,
-        lakeWaterY + 8.15,
+          viewerForwardXZ.x * 2.4 -
+          viewerRightXZ.x * 0.55,
+        lakeWaterY + 8.65,
         capturedPlayerShorePos.z -
-          viewerForwardXZ.y * 2.6 -
-          viewerRightXZ.y * 0.85,
+          viewerForwardXZ.y * 2.4 -
+          viewerRightXZ.y * 0.55,
       );
       highLookPos.set(
-        lakeFocalPoint.x * 0.72 + lakeW.x * 0.28,
-        lakeWaterY + 0.08,
-        lakeFocalPoint.z * 0.72 + lakeW.z * 0.28,
+        lakeFocalPoint.x * 0.86 + lakeW.x * 0.14,
+        lakeWaterY + 0.05,
+        lakeFocalPoint.z * 0.86 + lakeW.z * 0.14,
       );
 
       // 3. Curved crossing control point & intimate lakeside viewpoint (6.5s - 12.0s)

@@ -1241,13 +1241,14 @@ export function buildRoomProps(
   memoryConfessionGroup.add(pocketPhoneChassis);
 
   const confessionScreenMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    emissive: 0x38bdf8,
+    map: textures.confessionScreen,
+    emissive: 0xffffff,
+    emissiveMap: textures.confessionScreen,
     emissiveIntensity: 0.85,
     roughness: 0.15,
   });
   const pocketPhoneScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.072, 0.148),
+    new THREE.PlaneGeometry(0.072, 0.128),
     confessionScreenMat,
   );
   pocketPhoneScreen.rotation.x = -Math.PI / 2;

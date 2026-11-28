@@ -28,6 +28,11 @@ import {
   Cell04NarrativeState,
   TargetedInteractable,
 } from './cell04InteractionSystem';
+import {
+  CELL04_CONFESSION_SCREENSHOT_CANDIDATES,
+  CELL04_DESK_PHOTO_CANDIDATES,
+  resolveFirstAvailableImageUrl,
+} from '../../world/photoLocationsConfig';
 import { cell04SoundEngine } from './cell04SoundEngine';
 import {
   loadSavedChatScreenshot,
@@ -423,9 +428,46 @@ export const Cell04Controller: React.FC<Cell04ControllerProps> = ({
   // Memory Visual Beat States
   const [hailMaryBeat, setHailMaryBeat] = useState<0 | 1>(0);
   const [pinkyBeat, setPinkyBeat] = useState<0 | 1 | 2>(0);
-  const [chatScreenshotUrl, setChatScreenshotUrl] = useState<string | null>(
-    () => loadSavedChatScreenshot(),
+  const [deskPhotoUrl, setDeskPhotoUrl] = useState<string>(
+    '/assets/harsha/photo-treasured.jpg',
   );
+  const [chatScreenshotUrl, setChatScreenshotUrl] = useState<string | null>(
+    () =>
+      loadSavedChatScreenshot() ||
+      '/assets/photos/cell04/confession-screenshot.jpg',
+  );
+  const [confessionScrollPct, setConfessionScrollPct] = useState(0);
+  const [confessionExpanded, setConfessionExpanded] = useState(false);
+  const confessionScrollRef = useRef<HTMLDivElement | null>(null);
+  const confessionDragRef = useRef({
+    isDown: false,
+    startY: 0,
+    startScrollTop: 0,
+    moved: false,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    resolveFirstAvailableImageUrl(CELL04_DESK_PHOTO_CANDIDATES).then((url) => {
+      if (!cancelled && url) {
+        setDeskPhotoUrl(url);
+      }
+    });
+    resolveFirstAvailableImageUrl(
+      CELL04_CONFESSION_SCREENSHOT_CANDIDATES,
+    ).then((url) => {
+      if (!cancelled) {
+        if (url) {
+          setChatScreenshotUrl(url);
+        } else {
+          setChatScreenshotUrl(loadSavedChatScreenshot());
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Step 8 Finale (Mysterious Figure & Blindfold Transition)
   const [finaleState, setFinaleState] = useState<FinaleVisualState>({
@@ -547,6 +589,14 @@ export const Cell04Controller: React.FC<Cell04ControllerProps> = ({
       setHailMaryBeat(0);
     } else if (narrativeState.activeInspection === 'memory_pinky') {
       setPinkyBeat(0);
+    } else if (narrativeState.activeInspection === 'memory_confession') {
+      setConfessionScrollPct(0);
+      window.requestAnimationFrame(() => {
+        if (confessionScrollRef.current) {
+          confessionScrollRef.current.scrollTop = 0;
+          confessionScrollRef.current.focus();
+        }
+      });
     }
   }, [narrativeState.activeInspection]);
 
@@ -610,9 +660,67 @@ export const Cell04Controller: React.FC<Cell04ControllerProps> = ({
       if (typeof reader.result === 'string') {
         saveChatScreenshot(reader.result);
         setChatScreenshotUrl(reader.result);
+        if (confessionScrollRef.current) {
+          confessionScrollRef.current.scrollTop = 0;
+        }
+        setConfessionScrollPct(0);
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleConfessionScroll = () => {
+    const el = confessionScrollRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollHeight - el.clientHeight;
+    if (maxScroll <= 0) {
+      setConfessionScrollPct(0);
+    } else {
+      setConfessionScrollPct(
+        Math.min(100, Math.max(0, Math.round((el.scrollTop / maxScroll) * 100))),
+      );
+    }
+  };
+
+  const handleConfessionMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = confessionScrollRef.current;
+    if (!el) return;
+    confessionDragRef.current = {
+      isDown: true,
+      startY: e.clientY,
+      startScrollTop: el.scrollTop,
+      moved: false,
+    };
+  };
+
+  const handleConfessionMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const drag = confessionDragRef.current;
+    const el = confessionScrollRef.current;
+    if (!drag.isDown || !el) return;
+    const dy = e.clientY - drag.startY;
+    if (Math.abs(dy) > 4) {
+      drag.moved = true;
+    }
+    el.scrollTop = drag.startScrollTop - dy * 1.35;
+  };
+
+  const handleConfessionMouseUp = () => {
+    confessionDragRef.current.isDown = false;
+  };
+
+  const scrollConfessionBy = (deltaPx: number) => {
+    const el = confessionScrollRef.current;
+    if (!el) return;
+    el.scrollBy({ top: deltaPx, behavior: 'smooth' });
+  };
+
+  const scrollConfessionTo = (pos: 'top' | 'bottom') => {
+    const el = confessionScrollRef.current;
+    if (!el) return;
+    el.scrollTo({
+      top: pos === 'top' ? 0 : el.scrollHeight,
+      behavior: 'smooth',
+    });
   };
 
   return (
@@ -901,7 +1009,7 @@ export const Cell04Controller: React.FC<Cell04ControllerProps> = ({
               >
                 <div className="relative w-full flex-1 bg-zinc-900 overflow-hidden border border-stone-300 flex items-center justify-center">
                   <img
-                    src="/assets/harsha/photo-treasured.jpg"
+                    src={deskPhotoUrl}
                     alt="Keepsake Photograph"
                     className="w-full h-full object-cover"
                   />
@@ -1299,37 +1407,119 @@ export const Cell04Controller: React.FC<Cell04ControllerProps> = ({
       )}
 
       {/* ================================================================= */}
-      {/* STEP 5C: MEMORY III — THE CONFESSION (Authentic Screenshot Slot)  */}
+      {/* STEP 5C: MEMORY III — THE CONFESSION (Scrollable 1080x1920 Slot)  */}
       {/* ================================================================= */}
       {narrativeState.activeInspection === 'memory_confession' && (
         <div
           role="dialog"
           aria-label="Memory III — The Confession"
-          className="fixed inset-0 z-40 flex items-center justify-center p-6 bg-black/85 backdrop-blur-md"
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md"
         >
-          <div className="relative w-full max-w-xl rounded-2xl bg-zinc-950 border border-sky-500/30 shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-zinc-800 flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-widest text-sky-300">
-                Late Night at Home &middot; The Confession
-              </span>
-              <button
-                type="button"
-                onClick={handleCloseInspection}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-xs text-zinc-300 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>ESC</span>
-              </button>
+          <div
+            className={`relative w-full ${
+              confessionExpanded ? 'max-w-2xl' : 'max-w-xl'
+            } max-h-[95vh] flex flex-col rounded-2xl bg-zinc-950 border border-sky-500/30 shadow-2xl overflow-hidden transition-all`}
+          >
+            {/* Header Bar */}
+            <div className="px-5 py-3.5 border-b border-zinc-800 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex flex-col">
+                <span className="text-xs font-semibold uppercase tracking-widest text-sky-300">
+                  Late Night at Home &middot; The Confession
+                </span>
+                <span className="text-[11px] text-zinc-400">
+                  1080 &times; 1920 (9:16) Scrollable Chat Viewport &middot;
+                  Scroll or drag vertically
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {chatScreenshotUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setConfessionExpanded((prev) => !prev)}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700/80 text-xs text-sky-300 cursor-pointer"
+                    title="Toggle 1080×1920 viewport size"
+                  >
+                    {confessionExpanded ? (
+                      <>
+                        <ZoomOut className="w-3.5 h-3.5" />
+                        <span>Standard 9:16</span>
+                      </>
+                    ) : (
+                      <>
+                        <ZoomIn className="w-3.5 h-3.5" />
+                        <span>Large 9:16</span>
+                      </>
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCloseInspection}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-xs text-zinc-300 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>ESC</span>
+                </button>
+              </div>
             </div>
 
-            <div className="p-6 flex flex-col items-center justify-center min-h-72 bg-gradient-to-b from-[#0b101b] to-[#090b10]">
+            {/* Center Stage: 1080 x 1920 (9:16) Scrollable Smartphone Viewport */}
+            <div className="px-4 py-4 flex flex-col items-center justify-center flex-1 min-h-0 bg-gradient-to-b from-[#0b101b] to-[#090b10] overflow-hidden">
               {chatScreenshotUrl ? (
-                <div className="relative max-h-80 w-full flex flex-col items-center">
-                  <img
-                    src={chatScreenshotUrl}
-                    alt="Authentic Confession Screenshot"
-                    className="max-h-72 w-auto rounded-xl border border-white/15 shadow-xl object-contain"
-                  />
+                <div className="relative flex flex-col items-center justify-center w-full h-full min-h-0">
+                  {/* 1080 x 1920 (9:16 Aspect Ratio) Phone Frame */}
+                  <div
+                    className={`relative aspect-[9/16] ${
+                      confessionExpanded
+                        ? 'h-[min(78vh,780px)]'
+                        : 'h-[min(68vh,640px)]'
+                    } max-w-full rounded-[24px] p-2 bg-zinc-900/95 border-2 border-sky-400/35 shadow-[0_0_50px_rgba(56,189,248,0.18)] flex flex-col overflow-hidden transition-all`}
+                  >
+                    {/* Subtle Top Speaker Bar */}
+                    <div className="w-full pb-1.5 pt-0.5 flex items-center justify-between px-3 text-[10px] text-zinc-400 shrink-0">
+                      <span
+                        style={{ fontFamily: "'JetBrains Mono', monospace" }}
+                      >
+                        1080&times;1920
+                      </span>
+                      <div className="w-12 h-1 rounded-full bg-zinc-700" />
+                      <span
+                        className="text-sky-300 font-medium"
+                        style={{ fontFamily: "'JetBrains Mono', monospace" }}
+                      >
+                        {confessionScrollPct}%
+                      </span>
+                    </div>
+
+                    {/* Vertically Scrollable 1080 x 1920 Inner Screen Viewport */}
+                    <div
+                      ref={confessionScrollRef}
+                      tabIndex={0}
+                      onScroll={handleConfessionScroll}
+                      onMouseDown={handleConfessionMouseDown}
+                      onMouseMove={handleConfessionMouseMove}
+                      onMouseUp={handleConfessionMouseUp}
+                      onMouseLeave={handleConfessionMouseUp}
+                      onClick={() => {
+                        if (!confessionDragRef.current.moved) {
+                          setConfessionExpanded((prev) => !prev);
+                        }
+                        confessionDragRef.current.moved = false;
+                      }}
+                      style={{ WebkitOverflowScrolling: 'touch' }}
+                      className="relative flex-1 w-full rounded-[16px] bg-black overflow-y-auto overflow-x-hidden cursor-grab active:cursor-grabbing focus:outline-none select-none"
+                      aria-label="Scrollable 1080 by 1920 Confession Screenshot Viewport"
+                    >
+                      <img
+                        src={chatScreenshotUrl}
+                        alt="Authentic Confession Screenshot (Scrollable inside 1080x1920)"
+                        draggable={false}
+                        onLoad={handleConfessionScroll}
+                        className="w-full h-auto block select-none"
+                      />
+                    </div>
+                  </div>
                 </div>
               ) : (
                 <div className="flex flex-col items-center text-center max-w-sm gap-4 py-6">
@@ -1352,7 +1542,45 @@ export const Cell04Controller: React.FC<Cell04ControllerProps> = ({
               )}
             </div>
 
-            <div className="flex items-center justify-end px-6 py-4 bg-zinc-950 border-t border-zinc-800/80">
+            {/* Footer Controls with Quick Scroll Navigation */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 bg-zinc-950 border-t border-zinc-800/80 shrink-0">
+              {chatScreenshotUrl ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => scrollConfessionTo('top')}
+                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-300 cursor-pointer"
+                  >
+                    Top
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollConfessionBy(-420)}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 cursor-pointer"
+                  >
+                    <ChevronUp className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Scroll Up</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollConfessionBy(420)}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 cursor-pointer"
+                  >
+                    <ChevronDown className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Scroll Down</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollConfessionTo('bottom')}
+                    className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-300 cursor-pointer"
+                  >
+                    Bottom
+                  </button>
+                </div>
+              ) : (
+                <div />
+              )}
+
               <button
                 type="button"
                 onClick={handleCloseInspection}

@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { ResourceTracker } from '../ProceduralKit';
 import { getTerrainHeight } from '../terrainMath';
 import { CircleCollider } from '../VegetationSystem';
+import {
+  CASTLE_FOUNTAIN_PORTRAIT_CANDIDATES,
+  resolveFirstAvailableImageUrl,
+} from '../photoLocationsConfig';
 import { createDreamCastleMaterials, DreamCastleMaterials } from './CastleMaterials';
 import {
   CastleNavigationController,
@@ -314,7 +318,13 @@ function createFountainHologramTexture(tracker: ResourceTracker): THREE.CanvasTe
 
       tex.needsUpdate = true;
     };
-    img.src = '/assets/harsha/fountain-portrait.jpg';
+    resolveFirstAvailableImageUrl(CASTLE_FOUNTAIN_PORTRAIT_CANDIDATES).then(
+      (url) => {
+        if (url) {
+          img.src = url;
+        }
+      },
+    );
   }
 
   return tex;
@@ -5332,11 +5342,66 @@ export function createDreamCastle(): DreamCastleBundle {
       fountainClock += delta;
       const clockVal = elapsedTime !== undefined ? elapsedTime : fountainClock;
 
-      floor1Rooms.update(delta, clockVal, playerPos, inputKeys);
-      floor2Rooms.update(delta, clockVal, playerPos, inputKeys);
-      floor2CreativeWing.update(delta, clockVal, playerPos, inputKeys);
-      floor3Rooms.update(delta, clockVal, playerPos, inputKeys);
-      rearGarden.update(delta, clockVal, playerPos);
+      const lx = playerPos.x - nav.originX;
+      const lz = playerPos.z - nav.originZ;
+      const relY = playerPos.y - nav.baseY;
+      const distToKeepSq = lx * lx + lz * lz;
+      const isNearKeep = distToKeepSq <= 85.0 * 85.0;
+      const isInsideKeepEnvelope =
+        Math.abs(lx) <= 18.0 && Math.abs(lz) <= 18.0;
+      const isInsideLittleDreamArea =
+        (lx >= 15.0 && lx <= 44.0 && lz >= -2.0 && lz <= 26.0) ||
+        floor2CreativeWing.tabletopWorld.isInsideLittleDreamWorld ||
+        floor2CreativeWing.tabletopWorld.isTransitionActive();
+
+      const f1CamActive = floor1Rooms.getCameraState().active;
+      const f2CamActive =
+        floor2Rooms.getCameraState().active ||
+        floor2CreativeWing.getCameraState().active ||
+        floor2CreativeWing.tabletopWorld.isTransitionActive();
+      const f3CamActive = floor3Rooms.getCameraState().active;
+      const inElevator = nav.isElevatorFpvActive;
+
+      // Keep all Dream Castle floors, Creative Wing, Little Dream World & Rear Garden visible
+      // so the castle interior, exterior Love Walkway, and Little Dream Castle are never culled
+      // when viewed from outside, across floors, inside the Little Dream World, or in Free Camera mode.
+      floor1Rooms.group.visible = true;
+      if (
+        f1CamActive ||
+        inElevator ||
+        (isNearKeep &&
+          (isInsideKeepEnvelope ? relY < 11.5 : nav.doorOpenRatio > 0.01))
+      ) {
+        floor1Rooms.update(delta, clockVal, playerPos, inputKeys);
+      }
+
+      floor2Rooms.group.visible = true;
+      floor2CreativeWing.group.visible = true;
+      if (
+        f2CamActive ||
+        inElevator ||
+        isInsideLittleDreamArea ||
+        (isNearKeep && relY >= -0.5 && relY < 12.5)
+      ) {
+        floor2Rooms.update(delta, clockVal, playerPos, inputKeys);
+        floor2CreativeWing.update(delta, clockVal, playerPos, inputKeys);
+      }
+
+      floor3Rooms.group.visible = true;
+      if (
+        f3CamActive ||
+        inElevator ||
+        (isNearKeep && relY >= 4.5)
+      ) {
+        floor3Rooms.update(delta, clockVal, playerPos, inputKeys);
+      }
+
+      // Rear Rose & Butterfly Garden (behind castle at lz in [+14..+46])
+      const distRearGardenSq = lx * lx + (lz - 26.0) * (lz - 26.0);
+      rearGarden.group.visible = true;
+      if (distRearGardenSq <= 85.0 * 85.0) {
+        rearGarden.update(delta, clockVal, playerPos);
+      }
 
       // Update Signature Heart Trees & Castle Window Awakening
       const isEntranceReveal = nav.activeCameraFocus?.mode === 'entrance';
@@ -5499,6 +5564,10 @@ export function createDreamCastle(): DreamCastleBundle {
       lrHeartFiligreeGroup.visible = isMedLod;
       chCrystalsGroup.visible = isMedLod;
 
+      if (!isNearKeep && !isEntranceReveal && !inElevator) {
+        return;
+      }
+
       // Firefly Pathway Animation
       for (let i = 0; i < PATHWAY_FIREFLY_COUNT; i++) {
         const f = pathwayFireflies[i];
@@ -5534,7 +5603,6 @@ export function createDreamCastle(): DreamCastleBundle {
 
         const pulse = 0.68 + 0.32 * Math.sin(fountainClock * 3.6 + f.phase * 2.0);
         const boost = THREE.MathUtils.lerp(pulse, 1.55, attractRatio);
-        fireflyPosAttr.needsUpdate = true;
         fireflyColorArray[i3] = Math.min(1.0, f.baseR * boost);
         fireflyColorArray[i3 + 1] = Math.min(1.0, f.baseG * boost);
         fireflyColorArray[i3 + 2] = Math.min(1.0, f.baseB * boost);

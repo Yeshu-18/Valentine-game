@@ -457,7 +457,7 @@ export function createDreamWorldRevealDirector(
   _camVistaLook.set(0.0, 6.0, 32.0);
 
   // 3. Staggered District Emergence Bands (Near -> Far across Stage B: 4.5s -> 9.5s)
-  const districtBands = [
+  const rawDistrictBands = [
     {
       group: groups.islandTerrain,
       startSec: 2.2,
@@ -550,6 +550,10 @@ export function createDreamWorldRevealDirector(
       hideBeforeStart: true,
     },
   ];
+  const districtBands = rawDistrictBands.map((b) => ({
+    ...b,
+    baseY: b.group.position.y,
+  }));
 
   let active = false;
   let seqElapsed = 0;
@@ -559,7 +563,7 @@ export function createDreamWorldRevealDirector(
     for (let i = 0; i < districtBands.length; i++) {
       const b = districtBands[i];
       b.group.visible = true;
-      b.group.position.y = 0;
+      b.group.position.y = b.baseY;
     }
 
     goldenParticles.visible = false;
@@ -618,7 +622,7 @@ export function createDreamWorldRevealDirector(
       // Apply Stage A initial state immediately so frame 0 has no sudden pop
       for (let i = 0; i < districtBands.length; i++) {
         const b = districtBands[i];
-        b.group.position.y = b.dropY;
+        b.group.position.y = b.baseY + b.dropY;
         b.group.visible = !b.hideBeforeStart;
       }
 
@@ -716,11 +720,11 @@ export function createDreamWorldRevealDirector(
         const b = districtBands[i];
         if (seqElapsed < b.startSec) {
           b.group.visible = !b.hideBeforeStart;
-          b.group.position.y = b.dropY;
+          b.group.position.y = b.baseY + b.dropY;
         } else {
           b.group.visible = true;
           const t = smootherstep(b.startSec, b.endSec, seqElapsed);
-          b.group.position.y = THREE.MathUtils.lerp(b.dropY, 0.0, t);
+          b.group.position.y = THREE.MathUtils.lerp(b.baseY + b.dropY, b.baseY, t);
         }
       }
 

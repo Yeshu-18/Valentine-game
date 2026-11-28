@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  CELL04_CONFESSION_SCREENSHOT_CANDIDATES,
+  CELL04_DESK_PHOTO_CANDIDATES,
+  resolveFirstAvailableImageUrl,
+} from '../../world/photoLocationsConfig';
 
 /**
  * Procedural HTML5 2D Canvas textures for Cell 04: The Awakening.
@@ -13,6 +18,7 @@ export interface RoomTextureSet {
   phoneDial: THREE.CanvasTexture;
   photoFront: THREE.CanvasTexture;
   photoBack: THREE.CanvasTexture;
+  confessionScreen: THREE.CanvasTexture;
   shadowDecal: THREE.CanvasTexture;
   dispose: () => void;
 }
@@ -199,13 +205,16 @@ export function createRoomTextures(maxAnisotropy: number): RoomTextureSet {
   );
 
   if (typeof Image !== 'undefined') {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      pfCtx.drawImage(img, 38, 38, 436, 466);
-      photoFront.needsUpdate = true;
-    };
-    img.src = '/assets/harsha/photo-treasured.jpg';
+    resolveFirstAvailableImageUrl(CELL04_DESK_PHOTO_CANDIDATES).then((url) => {
+      if (!url) return;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        pfCtx.drawImage(img, 38, 38, 436, 466);
+        photoFront.needsUpdate = true;
+      };
+      img.src = url;
+    });
   }
 
   // 8. Photograph Back Texture (Portrait 4:5 ratio canvas with perfectly centered 14 / 02 / 2024 date)
@@ -277,7 +286,43 @@ export function createRoomTextures(maxAnisotropy: number): RoomTextureSet {
     1,
   );
 
-  // 9. Soft Radial Contact Shadow Decal
+  // 9. Confession Smartphone Screen Texture (9:16 / 1080x1920 top-crop preview of long screenshot)
+  const confessionCanvas = document.createElement('canvas');
+  confessionCanvas.width = 270;
+  confessionCanvas.height = 480;
+  const csCtx = confessionCanvas.getContext('2d')!;
+  csCtx.fillStyle = '#0f172a';
+  csCtx.fillRect(0, 0, 270, 480);
+  const confessionScreen = configureAlbedo(
+    new THREE.CanvasTexture(confessionCanvas),
+    1,
+    1,
+  );
+
+  if (typeof Image !== 'undefined') {
+    resolveFirstAvailableImageUrl(
+      CELL04_CONFESSION_SCREENSHOT_CANDIDATES,
+    ).then((url) => {
+      if (!url) return;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          // Crop the top 9:16 (1080x1920) window of a tall scrolling screenshot (e.g. 1272x12338)
+          const srcW = img.naturalWidth;
+          const srcH = Math.min(
+            img.naturalHeight,
+            Math.round(srcW * (1920 / 1080)),
+          );
+          csCtx.drawImage(img, 0, 0, srcW, srcH, 0, 0, 270, 480);
+          confessionScreen.needsUpdate = true;
+        }
+      };
+      img.src = url;
+    });
+  }
+
+  // 10. Soft Radial Contact Shadow Decal
   const shadowCanvas = document.createElement('canvas');
   shadowCanvas.width = 256;
   shadowCanvas.height = 256;
@@ -308,6 +353,7 @@ export function createRoomTextures(maxAnisotropy: number): RoomTextureSet {
     phoneDial,
     photoFront,
     photoBack,
+    confessionScreen,
     shadowDecal,
     dispose: () => {
       wall.dispose();
@@ -318,6 +364,7 @@ export function createRoomTextures(maxAnisotropy: number): RoomTextureSet {
       phoneDial.dispose();
       photoFront.dispose();
       photoBack.dispose();
+      confessionScreen.dispose();
       shadowDecal.dispose();
     },
   };

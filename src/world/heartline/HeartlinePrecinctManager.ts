@@ -2398,7 +2398,15 @@ export function createHeartlinePrecinct(): HeartlinePrecinctManager {
     return true;
   }
 
-  function update(dt: number, elapsedTime: number, _playerPos: THREE.Vector3): void {
+  function update(dt: number, elapsedTime: number, playerPos: THREE.Vector3): void {
+    const isNearPrecinct =
+      playerIsRiding || (playerPos.x > 18.0 && playerPos.z > 38.0);
+
+    if (!isNearPrecinct && !ticketConfirmed) {
+      underwaterReef.group.visible = false;
+      return;
+    }
+
     train.update(dt, elapsedTime);
     const cues = train.consumeCueEvents();
     director.processBoardingCues(cues);
@@ -2413,13 +2421,16 @@ export function createHeartlinePrecinct(): HeartlinePrecinctManager {
     }
 
     const leadU = train.getLeadU();
-    underwaterReef.update(dt, elapsedTime, leadU, playerIsRiding);
+    underwaterReef.group.visible = isNearPrecinct;
+    if (isNearPrecinct) {
+      underwaterReef.update(dt, elapsedTime, leadU, playerIsRiding);
 
-    // Gently bob & rotate the suspended floating rose-heart crystals under each Lover's Bridge Heart Arch
-    for (let i = 0; i < floatingBridgeHeartCrystals.length; i++) {
-      const ch = floatingBridgeHeartCrystals[i];
-      ch.position.y = 0.85 + Math.sin(elapsedTime * 2.2 + i * 0.8) * 0.08;
-      ch.rotation.y = elapsedTime * 0.9 + i * 0.6;
+      // Gently bob & rotate the suspended floating rose-heart crystals under each Lover's Bridge Heart Arch
+      for (let i = 0; i < floatingBridgeHeartCrystals.length; i++) {
+        const ch = floatingBridgeHeartCrystals[i];
+        ch.position.y = 0.85 + Math.sin(elapsedTime * 2.2 + i * 0.8) * 0.08;
+        ch.rotation.y = elapsedTime * 0.9 + i * 0.6;
+      }
     }
 
     director.update(

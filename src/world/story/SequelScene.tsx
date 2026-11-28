@@ -755,7 +755,8 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
               <div className="flex items-center gap-1.5 flex-wrap">
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.currentTarget.blur();
                     if (!audioMutedRef.current) {
                       audioRef.current?.playIntimateMomentChord(0);
                     }
@@ -767,7 +768,8 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.currentTarget.blur();
                     if (!audioMutedRef.current) {
                       audioRef.current?.playIntimateMomentChord(2);
                     }
@@ -780,7 +782,8 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.currentTarget.blur();
                     finalSongStoppedRef.current = false;
                     setFinalSongStopped(false);
                     onTeleportToAnchor(19.6, 15.8, 0.72);
@@ -807,7 +810,10 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
                 <div className="flex items-center gap-1 pl-1 border-l border-white/15">
                   <button
                     type="button"
-                    onClick={() => onZoomCamera?.(-1.8)}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onZoomCamera?.(-2.4);
+                    }}
                     title="Zoom In Closer to Photos (+ key or Scroll Up)"
                     className="px-2 py-1 text-xs font-semibold rounded-md bg-pink-500/20 hover:bg-pink-500/35 text-pink-100 border border-pink-300/45 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                   >
@@ -816,7 +822,10 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onZoomCamera?.(2.6)}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onZoomCamera?.(2.8);
+                    }}
                     title="Zoom Out to Larger Scale (- key or Scroll Down)"
                     className="px-2 py-1 text-xs font-semibold rounded-md bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-100 border border-indigo-300/45 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                   >
@@ -825,13 +834,14 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={(e) => {
+                      e.currentTarget.blur();
                       onSetCameraViewPreset?.(
                         currentViewPreset === 'PHOTO_CLOSEUP'
                           ? 'STANDARD'
                           : 'PHOTO_CLOSEUP',
-                      )
-                    }
+                      );
+                    }}
                     title="Close-up telephoto view to inspect the 360° Memory Sky photos"
                     className={`px-2.5 py-1 text-xs font-semibold rounded-md border flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                       currentViewPreset === 'PHOTO_CLOSEUP'
@@ -844,13 +854,14 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={(e) => {
+                      e.currentTarget.blur();
                       onSetCameraViewPreset?.(
                         currentViewPreset === 'BIRDS_EYE'
                           ? 'STANDARD'
                           : 'BIRDS_EYE',
-                      )
-                    }
+                      );
+                    }}
                     title="Zoom out to a wide Bird's-Eye overview of all 3 photo orbits, floral arch & Star-Heart"
                     className={`px-2.5 py-1 text-xs font-semibold rounded-md border flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                       currentViewPreset === 'BIRDS_EYE'

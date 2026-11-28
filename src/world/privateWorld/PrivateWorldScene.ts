@@ -17,29 +17,37 @@ import {
 } from './PrivateWorldInteractionSystem';
 import { PrivatePathLightingTelemetry } from './PrivatePathLighting';
 import { TrailDestinationId } from './PrivateTrailSignSystem';
+import {
+  MEMORY_SKY_ORBIT_CANDIDATES,
+  enqueueStaggeredImageLoad,
+} from '../photoLocationsConfig';
 
 /**
- * 11 unique personal photographs arranged across the 3 concentric 360° Memory Sky orbits:
- * - Indices 0..3 (4 photos): Layer 1 — Inner Orbit (closest to floral arch, slow clockwise)
- * - Indices 4..7 (4 photos): Layer 2 — Middle Orbit (wider circle, staggered heights, very slow counterclockwise)
- * - Indices 8..10 (3 photos): Layer 3 — Outer Celestial Orbit (higher in the sky, smaller frames, gentle float)
+ * 29 personal photographs (1600x1200 px, 4:3 landscape) arranged across the 3 concentric 360° Memory Sky orbits:
+ * - Indices 0..7   (8 photos, orbit-1..8):   Layer 1 — Inner Orbit (closest to floral arch, slow clockwise)
+ * - Indices 8..17  (10 photos, orbit-9..18): Layer 2 — Middle Orbit (wider circle, staggered heights, very slow counterclockwise)
+ * - Indices 18..28 (11 photos, orbit-19..29): Layer 3 — Outer Celestial Orbit (higher in the sky, smaller frames, gentle float)
  */
-export const MEMORY_SKY_PHOTO_URLS: readonly string[] = [
-  // Layer 1: Inner Orbit (4 photographs)
+const MEMORY_SKY_BASE_FALLBACKS: readonly string[] = [
   '/assets/harsha/photo-romantic.jpg',
   '/assets/harsha/photo-treasured.jpg',
   '/assets/harsha/photo-playful.jpg',
   '/assets/aistudio/WhatsApp_Image_2026-11-03_at_11.55.38_0d91e902.jpeg',
-  // Layer 2: Middle Orbit (4 photographs)
   '/assets/aistudio/WhatsApp_Image_2026-11-03_at_12.07.27_38c04f45.jpeg',
   '/assets/aistudio/WhatsApp_Image_2026-11-03_at_12.07.43_45c8be2a.jpeg',
   '/assets/aistudio/WhatsApp_Image_2026-11-03_at_12.07.54_deb94ac6.jpeg',
   '/assets/aistudio/WhatsApp_Image_2026-11-03_at_12.08.06_4a77344d.jpeg',
-  // Layer 3: Outer Celestial Orbit (3 photographs)
   '/assets/aistudio/WhatsApp_Image_2026-11-03_at_12.08.16_c459e503.jpeg',
   '/assets/aistudio/WhatsApp_Image_2026-11-03_at_12.08.34_fb260cf3.jpeg',
   '/assets/aistudio/WhatsApp_Image_2026-11-03_at_12.08.47_c4696d67.jpeg',
+  '/assets/aistudio/WhatsApp_Image_2026-11-03_at_12.09.06_4b307a0f.jpeg',
 ];
+
+export const MEMORY_SKY_PHOTO_URLS: readonly string[] = Array.from(
+  { length: 29 },
+  (_, idx) =>
+    MEMORY_SKY_BASE_FALLBACKS[idx % MEMORY_SKY_BASE_FALLBACKS.length],
+);
 
 export interface PrivateWorldSceneBundle {
   group: THREE.Group;
@@ -3133,101 +3141,118 @@ export function createPrivateWorldScene(
   celestialMemoryOrbitGroup.name = 'CelestialMemoryOrbit360';
   celebrationGroup.add(celestialMemoryOrbitGroup);
 
-  // Helper to create a warm high-resolution CanvasTexture for each memory photograph
+  const pendingMemoryPhotoLoaders: Array<() => void> = [];
+  let hasStartedMemoryPhotoLoading = false;
+  const ensureMemorySkyPhotosLoaded = () => {
+    if (hasStartedMemoryPhotoLoading) return;
+    hasStartedMemoryPhotoLoading = true;
+    for (let i = 0; i < pendingMemoryPhotoLoaders.length; i++) {
+      pendingMemoryPhotoLoaders[i]();
+    }
+    pendingMemoryPhotoLoaders.length = 0;
+  };
+
+  // Helper to create a warm 4:3 CanvasTexture (640x480, exact 4:3 for 1600x1200 px photos) for each of the 29 memory photographs
   const createMemoryPhotoTexture = (
     photoUrl: string,
     photoIndex: number,
   ): THREE.CanvasTexture => {
+    const W = 640;
+    const H = 480;
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 384;
+    canvas.width = W;
+    canvas.height = H;
     const ctx = canvas.getContext('2d');
 
     const drawRomanticFallback = () => {
       if (!ctx) return;
-      const grad = ctx.createLinearGradient(0, 0, 512, 384);
+      const grad = ctx.createLinearGradient(0, 0, W, H);
       grad.addColorStop(0, '#2a1836');
       grad.addColorStop(0.5, '#4a2545');
       grad.addColorStop(1, '#1e162b');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 512, 384);
+      ctx.fillRect(0, 0, W, H);
 
-      const radial = ctx.createRadialGradient(256, 192, 18, 256, 192, 230);
+      const radial = ctx.createRadialGradient(
+        W * 0.5,
+        H * 0.5,
+        24,
+        W * 0.5,
+        H * 0.5,
+        290,
+      );
       radial.addColorStop(0, 'rgba(255, 224, 150, 0.34)');
       radial.addColorStop(0.6, 'rgba(255, 160, 195, 0.12)');
       radial.addColorStop(1, 'rgba(20, 12, 28, 0.0)');
       ctx.fillStyle = radial;
-      ctx.fillRect(0, 0, 512, 384);
+      ctx.fillRect(0, 0, W, H);
 
       ctx.strokeStyle = 'rgba(255, 226, 158, 0.42)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(14, 14, 484, 356);
+      ctx.lineWidth = 4;
+      ctx.strokeRect(18, 18, W - 36, H - 36);
     };
 
     drawRomanticFallback();
 
     const texture = trackTex(new THREE.CanvasTexture(canvas));
     texture.colorSpace = THREE.SRGBColorSpace;
+    texture.generateMipmaps = false;
     texture.minFilter = THREE.LinearFilter;
     texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
 
     if (typeof Image !== 'undefined') {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        if (!ctx) return;
-        ctx.clearRect(0, 0, 512, 384);
-        ctx.fillStyle = '#181022';
-        ctx.fillRect(0, 0, 512, 384);
+      const candidates = MEMORY_SKY_ORBIT_CANDIDATES[photoIndex] ?? [
+        photoUrl ||
+          MEMORY_SKY_PHOTO_URLS[photoIndex % MEMORY_SKY_PHOTO_URLS.length],
+      ];
+      pendingMemoryPhotoLoaders.push(() => {
+        enqueueStaggeredImageLoad(candidates, (img) => {
+          if (!ctx) return;
+          ctx.clearRect(0, 0, W, H);
+          ctx.fillStyle = '#181022';
+          ctx.fillRect(0, 0, W, H);
 
-        // Cover-fit image nicely into 4:3 frame
-        const targetRatio = 512 / 384;
-        const imgRatio =
-          img.naturalWidth && img.naturalHeight
-            ? img.naturalWidth / img.naturalHeight
-            : targetRatio;
-        let sx = 0;
-        let sy = 0;
-        let sw = img.naturalWidth || 512;
-        let sh = img.naturalHeight || 384;
-        if (imgRatio > targetRatio) {
-          sw = sh * targetRatio;
-          sx = ((img.naturalWidth || 512) - sw) * 0.5;
-        } else {
-          sh = sw / targetRatio;
-          sy = ((img.naturalHeight || 384) - sh) * 0.35;
-        }
-        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, 512, 384);
+          // Cover-fit 1600x1200 (4:3) image cleanly into 4:3 frame
+          const targetRatio = W / H;
+          const imgRatio =
+            img.naturalWidth && img.naturalHeight
+              ? img.naturalWidth / img.naturalHeight
+              : targetRatio;
+          let sx = 0;
+          let sy = 0;
+          let sw = img.naturalWidth || W;
+          let sh = img.naturalHeight || H;
+          if (imgRatio > targetRatio) {
+            sw = sh * targetRatio;
+            sx = ((img.naturalWidth || W) - sw) * 0.5;
+          } else {
+            sh = sw / targetRatio;
+            sy = ((img.naturalHeight || H) - sh) * 0.35;
+          }
+          ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
 
-        // Soft golden inner vignette for celestial warmth
-        const vig = ctx.createRadialGradient(256, 192, 135, 256, 192, 310);
-        vig.addColorStop(0, 'rgba(255, 235, 190, 0.0)');
-        vig.addColorStop(0.82, 'rgba(255, 215, 145, 0.06)');
-        vig.addColorStop(1, 'rgba(28, 14, 24, 0.32)');
-        ctx.fillStyle = vig;
-        ctx.fillRect(0, 0, 512, 384);
+          // Crisp subtle inner border without hazy yellow overlay so photos retain full natural contrast
+          ctx.strokeStyle = 'rgba(245, 215, 145, 0.42)';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(4, 4, W - 8, H - 8);
 
-        ctx.strokeStyle = 'rgba(255, 232, 170, 0.55)';
-        ctx.lineWidth = 4;
-        ctx.strokeRect(4, 4, 504, 376);
-
-        texture.needsUpdate = true;
-      };
-      img.src = photoUrl || MEMORY_SKY_PHOTO_URLS[photoIndex % MEMORY_SKY_PHOTO_URLS.length];
+          texture.needsUpdate = true;
+        });
+      });
     }
 
     return texture;
   };
 
-  // Shared geometries across all 11 memory photo frames (zero redundant geometry allocations)
-  const frameWidth = 2.08;
-  const frameHeight = 1.56;
-  const borderThickness = 0.048;
+  // Shared geometries across all 29 memory photo frames (zero redundant geometry allocations)
+  const frameWidth = 2.48;
+  const frameHeight = 1.86;
+  const borderThickness = 0.052;
   const borderDepth = 0.036;
 
   const sharedGlassBackGeo = trackGeo(
-    new THREE.PlaneGeometry(frameWidth + 0.16, frameHeight + 0.16),
+    new THREE.PlaneGeometry(frameWidth + 0.12, frameHeight + 0.12),
   );
   const sharedPhotoPlaneGeo = trackGeo(
     new THREE.PlaneGeometry(frameWidth, frameHeight),
@@ -3243,7 +3268,7 @@ export function createPrivateWorldScene(
     new THREE.BoxGeometry(borderThickness, frameHeight, borderDepth),
   );
   const sharedFrameGlowGeo = trackGeo(
-    new THREE.PlaneGeometry(frameWidth + 0.42, frameHeight + 0.42),
+    new THREE.PlaneGeometry(frameWidth + 0.34, frameHeight + 0.34),
   );
   const sharedStarCoreGeo = trackGeo(new THREE.OctahedronGeometry(0.16, 0));
 
@@ -3257,11 +3282,11 @@ export function createPrivateWorldScene(
     layerIndex: number;
   }
   const orbitRingVisuals: OrbitRingVisual[] = [];
-  const orbitLayerRadii = [6.6, 10.2, 13.6];
+  const orbitLayerRadii = [7.6, 11.8, 16.0];
   const orbitLayerBaseHeights = [
     stageY + 4.05,
-    stageY + 5.45,
-    stageY + 6.85,
+    stageY + 5.55,
+    stageY + 7.1,
   ];
   const orbitLayerTilts = [0.045, -0.055, 0.035];
 
@@ -3334,7 +3359,10 @@ export function createPrivateWorldScene(
     });
   }
 
-  // 11 Memory Photo Exhibits across the 3 Concentric Orbital Layers
+  // 29 Memory Photo Exhibits (1600x1200 px, 4:3) across the 3 Concentric Orbital Layers:
+  // - Layer 1 (Inner Orbit): 8 photographs (orbit-1 .. orbit-8), radius 7.6m, slow clockwise
+  // - Layer 2 (Middle Orbit): 10 photographs (orbit-9 .. orbit-18), radius 11.8m, slow counterclockwise
+  // - Layer 3 (Outer Celestial Orbit): 11 photographs (orbit-19 .. orbit-29), radius 16.0m, gentle float
   interface MemoryOrbitPhotoNode {
     root: THREE.Group;
     photoMat: THREE.MeshBasicMaterial;
@@ -3357,6 +3385,14 @@ export function createPrivateWorldScene(
 
   const memoryOrbitPhotoNodes: MemoryOrbitPhotoNode[] = [];
 
+  const innerHeightWave = [0.0, 0.22, -0.1, 0.25, -0.06, 0.2, -0.12, 0.18];
+  const middleHeightWave = [
+    -0.2, 0.24, -0.12, 0.28, -0.16, 0.22, -0.14, 0.26, -0.18, 0.2,
+  ];
+  const outerHeightWave = [
+    0.0, 0.28, -0.16, 0.24, -0.18, 0.3, -0.14, 0.22, -0.2, 0.26, -0.12,
+  ];
+
   const photoOrbitSpecs: Array<{
     layerIndex: 0 | 1 | 2;
     orbitRadius: number;
@@ -3367,121 +3403,41 @@ export function createPrivateWorldScene(
     baseScale: number;
     appearStartTime: number;
   }> = [
-    // Layer 1: Inner Orbit — 4 photographs closest to the ceremony above & around the floral arch (slow clockwise)
-    {
-      layerIndex: 0,
-      orbitRadius: 6.6,
-      baseAngle: 0.35,
-      baseHeight: stageY + 3.95,
-      heightOffset: 0.0,
+    // Layer 1: Inner Orbit — 8 photographs (orbit-1 .. orbit-8) closest to the ceremony above & around the floral arch (slow clockwise)
+    ...Array.from({ length: 8 }, (_, idx) => ({
+      layerIndex: 0 as const,
+      orbitRadius: 7.6,
+      baseAngle: 0.35 + (idx / 8) * Math.PI * 2,
+      baseHeight: stageY + 4.05,
+      heightOffset: innerHeightWave[idx % innerHeightWave.length],
       angularSpeed: -0.052,
-      baseScale: 1.0,
-      appearStartTime: 1.2,
-    },
-    {
-      layerIndex: 0,
-      orbitRadius: 6.6,
-      baseAngle: 0.35 + Math.PI * 0.5,
-      baseHeight: stageY + 4.18,
-      heightOffset: 0.14,
-      angularSpeed: -0.052,
-      baseScale: 1.0,
-      appearStartTime: 1.65,
-    },
-    {
-      layerIndex: 0,
-      orbitRadius: 6.6,
-      baseAngle: 0.35 + Math.PI,
-      baseHeight: stageY + 3.92,
-      heightOffset: -0.08,
-      angularSpeed: -0.052,
-      baseScale: 1.0,
-      appearStartTime: 2.1,
-    },
-    {
-      layerIndex: 0,
-      orbitRadius: 6.6,
-      baseAngle: 0.35 + Math.PI * 1.5,
-      baseHeight: stageY + 4.22,
-      heightOffset: 0.12,
-      angularSpeed: -0.052,
-      baseScale: 1.0,
-      appearStartTime: 2.55,
-    },
+      baseScale: 1.04,
+      appearStartTime: Number((1.15 + idx * 0.22).toFixed(2)),
+    })),
 
-    // Layer 2: Middle Orbit — 4 photographs in wider circular arrangement, staggered vertical heights (very slow counterclockwise)
-    {
-      layerIndex: 1,
-      orbitRadius: 10.2,
-      baseAngle: 0.78,
-      baseHeight: stageY + 5.2,
-      heightOffset: -0.18,
+    // Layer 2: Middle Orbit — 10 photographs (orbit-9 .. orbit-18) in wider circular arrangement, staggered vertical heights (very slow counterclockwise)
+    ...Array.from({ length: 10 }, (_, idx) => ({
+      layerIndex: 1 as const,
+      orbitRadius: 11.8,
+      baseAngle: 0.78 + (idx / 10) * Math.PI * 2,
+      baseHeight: stageY + 5.55,
+      heightOffset: middleHeightWave[idx % middleHeightWave.length],
       angularSpeed: 0.031,
-      baseScale: 0.88,
-      appearStartTime: 3.4,
-    },
-    {
-      layerIndex: 1,
-      orbitRadius: 10.2,
-      baseAngle: 0.78 + Math.PI * 0.5,
-      baseHeight: stageY + 5.68,
-      heightOffset: 0.22,
-      angularSpeed: 0.031,
-      baseScale: 0.88,
-      appearStartTime: 3.9,
-    },
-    {
-      layerIndex: 1,
-      orbitRadius: 10.2,
-      baseAngle: 0.78 + Math.PI,
-      baseHeight: stageY + 5.32,
-      heightOffset: -0.12,
-      angularSpeed: 0.031,
-      baseScale: 0.88,
-      appearStartTime: 4.4,
-    },
-    {
-      layerIndex: 1,
-      orbitRadius: 10.2,
-      baseAngle: 0.78 + Math.PI * 1.5,
-      baseHeight: stageY + 5.82,
-      heightOffset: 0.25,
-      angularSpeed: 0.031,
-      baseScale: 0.88,
-      appearStartTime: 4.9,
-    },
+      baseScale: 0.95,
+      appearStartTime: Number((3.1 + idx * 0.19).toFixed(2)),
+    })),
 
-    // Layer 3: Outer Celestial Orbit — 3 photographs higher in the sky, smaller frames with subtle golden illumination (almost stationary with gentle floating)
-    {
-      layerIndex: 2,
-      orbitRadius: 13.6,
-      baseAngle: 0.18,
-      baseHeight: stageY + 6.65,
-      heightOffset: 0.0,
+    // Layer 3: Outer Celestial Orbit — 11 photographs (orbit-19 .. orbit-29) higher in the sky, gentle floating
+    ...Array.from({ length: 11 }, (_, idx) => ({
+      layerIndex: 2 as const,
+      orbitRadius: 16.0,
+      baseAngle: 0.18 + (idx / 11) * Math.PI * 2,
+      baseHeight: stageY + 7.1,
+      heightOffset: outerHeightWave[idx % outerHeightWave.length],
       angularSpeed: -0.007,
-      baseScale: 0.74,
-      appearStartTime: 5.4,
-    },
-    {
-      layerIndex: 2,
-      orbitRadius: 13.6,
-      baseAngle: 0.18 + (Math.PI * 2) / 3,
-      baseHeight: stageY + 7.05,
-      heightOffset: 0.24,
-      angularSpeed: -0.007,
-      baseScale: 0.74,
-      appearStartTime: 5.95,
-    },
-    {
-      layerIndex: 2,
-      orbitRadius: 13.6,
-      baseAngle: 0.18 + (Math.PI * 4) / 3,
-      baseHeight: stageY + 6.82,
-      heightOffset: -0.14,
-      angularSpeed: -0.007,
-      baseScale: 0.74,
-      appearStartTime: 6.5,
-    },
+      baseScale: 0.86,
+      appearStartTime: Number((5.15 + idx * 0.16).toFixed(2)),
+    })),
   ];
 
   for (let i = 0; i < photoOrbitSpecs.length; i++) {
@@ -3493,7 +3449,7 @@ export function createPrivateWorldScene(
     frameRoot.name = `CelestialMemoryFrame_${i + 1}`;
     frameRoot.visible = false;
 
-    // 1. Soft Golden Additive Halo Behind Frame (pulses with major fireworks)
+    // 1. Subtle Golden Halo Behind Frame (low intensity so it never washes out the photograph)
     const haloGlowMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: spec.layerIndex === 2 ? 0xffe6a3 : 0xffcf75,
@@ -3508,10 +3464,10 @@ export function createPrivateWorldScene(
     haloMesh.position.z = -0.025;
     frameRoot.add(haloMesh);
 
-    // 2. Translucent Glass-Like Backing Plate
+    // 2. Dark Matte Velvet Backing Plate (blocks background sky/firework bleed-through)
     const glassMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0xfff5dc,
+        color: 0x120d1a,
         transparent: true,
         opacity: 0.0,
         side: THREE.DoubleSide,
@@ -3522,11 +3478,11 @@ export function createPrivateWorldScene(
     glassMesh.position.z = -0.01;
     frameRoot.add(glassMesh);
 
-    // 3. Double-Sided Luminous Memory Photograph Plane
+    // 3. Double-Sided Anti-Glare Memory Photograph Plane (0xdadada keeps highlights below bloom threshold)
     const photoMat = trackMat(
       new THREE.MeshBasicMaterial({
         map: tex,
-        color: 0xffffff,
+        color: 0xdadada,
         transparent: true,
         opacity: 0.0,
         side: THREE.DoubleSide,
@@ -3535,14 +3491,14 @@ export function createPrivateWorldScene(
     const photoMesh = new THREE.Mesh(sharedPhotoPlaneGeo, photoMat);
     frameRoot.add(photoMesh);
 
-    // 4. Restrained Brushed-Gold 4-Edge Frame Borders
+    // 4. Matte Brushed-Gold 4-Edge Frame Borders (low emissive & higher roughness for zero glare)
     const goldBorderMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xf6d379,
-        emissive: 0xffb845,
-        emissiveIntensity: 0.45,
-        roughness: 0.24,
-        metalness: 0.85,
+        color: 0xd9b45a,
+        emissive: 0xc28e2e,
+        emissiveIntensity: 0.14,
+        roughness: 0.62,
+        metalness: 0.45,
         transparent: true,
         opacity: 0.0,
       }),
@@ -4387,6 +4343,9 @@ export function createPrivateWorldScene(
       _playerVelocity?: THREE.Vector3,
       camera?: THREE.Camera,
     ) {
+      if (group.visible) {
+        ensureMemorySkyPhotosLoaded();
+      }
       // Gentle return portal, focal crystal & heart inlay shimmer
       portalVeilMat.opacity = 0.18 + Math.sin(elapsedTime * 2.1) * 0.04;
       stageFocalMarker.rotation.y = elapsedTime * 0.85;
@@ -4644,32 +4603,32 @@ export function createPrivateWorldScene(
       const celProg = currentProposalState.celebrationProgress ?? 0;
       const wedTime = currentProposalState.weddingAnimTime ?? 0;
 
-      // Boost lanterns, stage lights, water reflections & blossom warmth with celProg
-      deckWarmLight.intensity = THREE.MathUtils.lerp(1.15, 2.85, celProg);
-      gardenWarmLight.intensity = THREE.MathUtils.lerp(1.25, 3.75, celProg);
+      // Boost lanterns, stage lights, water reflections & blossom warmth with celProg (restrained so photos never glare)
+      deckWarmLight.intensity = THREE.MathUtils.lerp(1.15, 1.95, celProg);
+      gardenWarmLight.intensity = THREE.MathUtils.lerp(1.25, 2.15, celProg);
       warmDeckGlowMat.emissiveIntensity = THREE.MathUtils.lerp(
         0.95,
-        2.3,
+        1.55,
         celProg,
       );
       blossomIvoryMat.emissiveIntensity = THREE.MathUtils.lerp(
         0.35,
-        0.88,
+        0.58,
         celProg,
       );
       blossomRoseMat.emissiveIntensity = THREE.MathUtils.lerp(
         0.32,
-        0.85,
+        0.55,
         celProg,
       );
       blossomSkyMat.emissiveIntensity = THREE.MathUtils.lerp(
         0.35,
-        0.85,
+        0.55,
         celProg,
       );
       heartGlowMat.emissiveIntensity = THREE.MathUtils.lerp(
         0.85,
-        1.85,
+        1.35,
         celProg,
       );
       waterMat.color.lerpColors(cWaterMoon, cWaterFest, celProg);
@@ -4678,7 +4637,7 @@ export function createPrivateWorldScene(
         cWaterEmissiveFest,
         celProg,
       );
-      waterMat.emissiveIntensity = THREE.MathUtils.lerp(0.42, 0.95, celProg);
+      waterMat.emissiveIntensity = THREE.MathUtils.lerp(0.42, 0.72, celProg);
 
       if (celProg <= 0.005) {
         celebrationGroup.visible = false;
@@ -4688,9 +4647,9 @@ export function createPrivateWorldScene(
       } else {
         celebrationGroup.visible = true;
         stageFestivalLight.intensity =
-          celProg * (3.6 + Math.sin(elapsedTime * 3.2) * 0.25);
+          celProg * (1.85 + Math.sin(elapsedTime * 3.2) * 0.15);
         archFestivalLight.intensity =
-          celProg * (2.6 + Math.cos(elapsedTime * 2.8) * 0.2);
+          celProg * (1.35 + Math.cos(elapsedTime * 2.8) * 0.12);
 
         for (let m = 0; m < weddingMaterials.length; m++) {
           const item = weddingMaterials[m];
@@ -4930,7 +4889,7 @@ export function createPrivateWorldScene(
           celProg * (0.86 + Math.sin(elapsedTime * 6.5) * 0.1);
         fireworkSkyFlashLight.color.setHex(brightestBurstHex);
         fireworkSkyFlashLight.intensity =
-          celProg * brightestBurstStrength * 4.2;
+          celProg * brightestBurstStrength * 2.1;
 
         // 5. Update 360° Celestial Memory Orbit & 7-Stage Wedding Finale Choreography
         // Stage 4: 360° orbital motion smoothly activates around wedTime >= 4.5s
@@ -5025,28 +4984,25 @@ export function createPrivateWorldScene(
           }
           node.root.lookAt(tmpLookAtTarget);
 
-          // Scale gently settles on entry and subtly condenses during star transformation
+          // Scale gently settles on entry and stays full size so photos remain clear
           const entryScale =
-            node.baseScale *
-            (0.65 + 0.35 * appearProg) *
-            (1.0 - starAscensionProg * 0.12);
+            node.baseScale * (0.72 + 0.28 * appearProg);
           node.root.scale.setScalar(entryScale);
 
-          // Stage 5: Synchronize golden frame highlights with major fireworks bursts
+          // Stage 5: Restrained golden frame highlights with zero glare or wash-out on the photograph
           const fireworkHighlight = brightestBurstStrength;
           const frameAlpha = celProg * appearProg;
 
-          node.photoMat.opacity = frameAlpha * (0.94 - starAscensionProg * 0.1);
-          node.glassMat.opacity = frameAlpha * 0.26;
-          node.goldBorderMat.opacity = frameAlpha * 0.96;
+          node.photoMat.opacity = frameAlpha;
+          node.glassMat.opacity = frameAlpha * 0.96;
+          node.goldBorderMat.opacity = frameAlpha * 0.98;
           node.goldBorderMat.emissiveIntensity =
-            0.42 + fireworkHighlight * 0.95 + starAscensionProg * 0.45;
+            0.14 + fireworkHighlight * 0.16;
           node.haloGlowMat.opacity =
             frameAlpha *
-            (0.18 +
-              fireworkHighlight * 0.44 +
-              starAscensionProg * 0.28 +
-              Math.sin(elapsedTime * 2.6 + node.floatPhase) * 0.05);
+            (0.04 +
+              fireworkHighlight * 0.08 +
+              Math.sin(elapsedTime * 2.6 + node.floatPhase) * 0.015);
 
           // Stage 6: Star-core gem above each photograph blooms as stars ascend toward the heart
           node.starCoreMat.opacity =

@@ -727,6 +727,51 @@ export class IntimateMiniWorld {
     this.dreamWorldPortalRing.position.set(-6.8, 0.0, 0.0);
     this.dwRoot.add(this.dreamWorldPortalRing);
 
+    // 2B. Romantic Love Walkway Bridge (`lx = 15.4..25.2`, i.e. `dwRoot` localX `= -17.6..-7.8`)
+    // Connects the Floor 2 Doll Playroom East Archway Portal directly to the Little Dream World plateau
+    const BRIDGE_SEGMENTS = 18;
+    const bridgeSlabGeo = tracker.trackGeo(
+      new THREE.BoxGeometry(0.68, 0.16, 3.1),
+    );
+    const bridgeTrimGeo = tracker.trackGeo(
+      new THREE.BoxGeometry(0.7, 0.05, 0.12),
+    );
+    const bridgePostGeo = tracker.trackGeo(
+      new THREE.CylinderGeometry(0.045, 0.055, 0.88, 10),
+    );
+    bridgePostGeo.translate(0, 0.44, 0);
+    const bridgeOrbGeo = tracker.trackGeo(
+      new THREE.OctahedronGeometry(0.075, 0),
+    );
+    bridgeOrbGeo.translate(0, 0.94, 0);
+
+    for (let i = 0; i < BRIDGE_SEGMENTS; i++) {
+      const u = i / (BRIDGE_SEGMENTS - 1);
+      const castleLx = THREE.MathUtils.lerp(15.5, 25.4, u);
+      const localX = castleLx - this.dwCenterX;
+      const sCurveZ =
+        Math.sin(((castleLx - 15.4) / 10.8) * Math.PI * 2.0) * 0.42;
+
+      const slab = new THREE.Mesh(bridgeSlabGeo, pearlMarbleMat);
+      slab.position.set(localX, -0.08, sCurveZ);
+      slab.receiveShadow = true;
+      this.dwRoot.add(slab);
+
+      [-1.48, 1.48].forEach((sideZ) => {
+        const curb = new THREE.Mesh(bridgeTrimGeo, champagneGoldMat);
+        curb.position.set(localX, 0.025, sCurveZ + sideZ);
+        this.dwRoot.add(curb);
+
+        if (i % 3 === 0 || i === BRIDGE_SEGMENTS - 1) {
+          const post = new THREE.Mesh(bridgePostGeo, champagneGoldMat);
+          post.position.set(localX, 0.0, sCurveZ + sideZ);
+          const orb = new THREE.Mesh(bridgeOrbGeo, this.courtyardLanternMat);
+          orb.position.set(localX, 0.0, sCurveZ + sideZ);
+          this.dwRoot.add(post, orb);
+        }
+      });
+    }
+
     // 3. Royal Courtyard (`center at (3.15, 0, 0)`, pearl marble & blush stone with generous negative space)
     // + Circular Pearl Forecourt Plaza (`centerX = 1.15, localZ = 0.0, radius = 2.2m`) before the Throne Dais
     const forecourtPlazaGeo = tracker.trackGeo(

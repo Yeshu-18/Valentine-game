@@ -159,6 +159,8 @@ export interface PlayerControllerBundle {
   };
   isCompletelyIdle: () => boolean;
   getPosition: () => THREE.Vector3;
+  setActive: (active: boolean) => void;
+  isActive: () => boolean;
   dispose: () => void;
 }
 
@@ -175,7 +177,7 @@ const _cameraRaycaster = new THREE.Raycaster();
 const _camRayDir = new THREE.Vector3();
 const _camRayIntersects: THREE.Intersection[] = [];
 const _heartlineExitPos = new THREE.Vector3();
-const MIN_CAMERA_DISTANCE = 1.2;
+const MIN_CAMERA_DISTANCE = 0.85;
 
 function wrapAnglePi(a: number): number {
   let r = (a + Math.PI) % (2.0 * Math.PI);
@@ -286,6 +288,7 @@ export function createPlayerController(
   let isGrounded = true;
 
   // Input & idle state
+  let isControllerActive = true;
   const keys = new Set<string>();
   let isDragging = false;
   let isPointerLocked = false;
@@ -293,6 +296,7 @@ export function createPlayerController(
   let lastPointerY = 0;
   let idleTimer = 0;
   let smoothedFrameDt = 1 / 60;
+  let fpvZoomFov = 60.0;
 
   let telemetryTimer = 0;
   let wasCarnivalActive = false;
@@ -950,6 +954,9 @@ export function createPlayerController(
       cameraPitch,
     );
     if (dreamCastle.interact(playerPos)) {
+      if (cameraMode === 'camera-control') {
+        setCameraMode('third-person');
+      }
       const nowCamActive =
         dreamCastle.floor1Rooms.getCameraState().active ||
         dreamCastle.floor2Rooms.getCameraState().active ||
@@ -1131,6 +1138,7 @@ export function createPlayerController(
   }
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (!isControllerActive) return;
     if (
       e.target instanceof HTMLInputElement ||
       e.target instanceof HTMLTextAreaElement
@@ -1397,20 +1405,11 @@ export function createPlayerController(
     if (e.code === 'KeyV' && !e.repeat) {
       toggleCameraMode();
       onTelemetryChange?.(buildTelemetry());
-    } else if (
-      e.code === 'KeyC' &&
-      !e.repeat &&
-      locomotionState === 'walk' &&
-      !dreamCastle?.floor2CreativeWing.getCameraState().active &&
-      !brickWorkshop?.isActive()
-    ) {
+    } else if (e.code === 'KeyE' && !e.repeat) {
       e.preventDefault();
-      const nextMode: CameraMode =
-        cameraMode === 'camera-control' ? 'third-person' : 'camera-control';
-      setCameraMode(nextMode);
-      onTelemetryChange?.(buildTelemetry());
-    } else if (e.code === 'KeyE' && !e.repeat && cameraMode !== 'camera-control') {
-      e.preventDefault();
+      if (cameraMode === 'camera-control') {
+        setCameraMode('third-person');
+      }
       handleInteractBroom();
     } else if (e.code === 'KeyF' && !e.repeat && locomotionState === 'flight') {
       // Pressing F while flying dismounts the broom and sends it home
@@ -1445,6 +1444,9 @@ export function createPlayerController(
       })()
     ) {
       e.preventDefault();
+      if (cameraMode === 'camera-control') {
+        setCameraMode('third-person');
+      }
       const isAnyCamActive =
         dreamCastle.floor1Rooms.getCameraState().active ||
         dreamCastle.floor2Rooms.getCameraState().active ||
@@ -1453,6 +1455,18 @@ export function createPlayerController(
       if (!isAnyCamActive) {
         restoreExplorationControls();
       }
+      onTelemetryChange?.(buildTelemetry());
+    } else if (
+      e.code === 'KeyC' &&
+      !e.repeat &&
+      locomotionState === 'walk' &&
+      !dreamCastle?.floor2CreativeWing.getCameraState().active &&
+      !brickWorkshop?.isActive()
+    ) {
+      e.preventDefault();
+      const nextMode: CameraMode =
+        cameraMode === 'camera-control' ? 'third-person' : 'camera-control';
+      setCameraMode(nextMode);
       onTelemetryChange?.(buildTelemetry());
     } else if (e.code === 'Space' && locomotionState === 'walk' && isGrounded) {
       e.preventDefault();
@@ -1479,12 +1493,14 @@ export function createPlayerController(
   };
 
   const onContextMenu = (e: MouseEvent) => {
+    if (!isControllerActive) return;
     if (brickWorkshop?.isActive()) {
       e.preventDefault();
     }
   };
 
   const onPointerDown = (e: PointerEvent) => {
+    if (!isControllerActive) return;
     idleTimer = 0;
     if (brickWorkshop?.isActive()) {
       const rect = domElement.getBoundingClientRect();
@@ -1509,6 +1525,7 @@ export function createPlayerController(
   };
 
   const onPointerMove = (e: PointerEvent) => {
+    if (!isControllerActive) return;
     idleTimer = 0;
     if (brickWorkshop?.isActive() && !isDragging) {
       const rect = domElement.getBoundingClientRect();
@@ -1688,6 +1705,7 @@ export function createPlayerController(
   };
 
   const onWheel = (e: WheelEvent) => {
+    if (!isControllerActive) return;
     idleTimer = 0;
     if (carnivalDistrict.isActive()) {
       carnivalDistrict.applyZoomDelta?.(e.deltaY);
@@ -1764,11 +1782,20 @@ export function createPlayerController(
       return;
     }
 
-    if (cameraMode !== 'third-person') return;
+    if (cameraMode !== 'third-person') {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        fpvZoomFov = THREE.MathUtils.clamp(
+          fpvZoomFov + e.deltaY * 0.032,
+          14.0,
+          62.0,
+        );
+      }
+      return;
+    }
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
       targetCameraDistance = THREE.MathUtils.clamp(
-        targetCameraDistance + e.deltaY * 0.005,
-        2.8,
+        targetCameraDistance + e.deltaY * 0.0075,
+        0.95,
         14.5,
       );
     }
@@ -1826,7 +1853,7 @@ export function createPlayerController(
   }
 
   function setCameraDistance(dist: number) {
-    targetCameraDistance = THREE.MathUtils.clamp(dist, 2.8, 14.5);
+    targetCameraDistance = THREE.MathUtils.clamp(dist, 0.95, 14.5);
   }
 
   function teleportTo(x: number, z: number, yawRadians?: number) {
@@ -1942,7 +1969,9 @@ export function createPlayerController(
         : null;
 
     const distToDreamCastle = Math.hypot(playerPos.x - 88.0, playerPos.z - 18.0);
-    const isWithinDreamCastleTerritory = distToDreamCastle <= 44.0 && playerPos.z <= 59.0;
+    const isWithinDreamCastleTerritory =
+      (distToDreamCastle <= 56.0 && playerPos.z <= 59.0) ||
+      Boolean(dreamCastle?.floor2CreativeWing.tabletopWorld.isInsideLittleDreamWorld);
     const castlePrompt =
       heartlinePrompt ??
       brickPrompt ??
@@ -2262,15 +2291,28 @@ export function createPlayerController(
     getFastHudState,
     isCompletelyIdle: () => idleTimer > 1.0,
     getPosition: () => playerPos,
+    setActive(nextActive: boolean) {
+      isControllerActive = nextActive;
+      if (!nextActive) {
+        keys.clear();
+        isDragging = false;
+      }
+    },
+    isActive: () => isControllerActive,
 
     update(rawDelta: number, elapsedTime: number) {
+      if (!isControllerActive) return;
       const smoothDt = Math.min(rawDelta, 0.05);
       smoothedFrameDt = THREE.MathUtils.lerp(smoothedFrameDt, smoothDt, 0.42);
       const dt = smoothedFrameDt;
       currentElapsedTime = elapsedTime;
 
       auroraCinematic.update(smoothDt, elapsedTime);
-      carnivalDistrict.update(smoothDt, elapsedTime, playerPos, camera, keys);
+      const distCarnivalSq =
+        (playerPos.x - 2.0) ** 2 + (playerPos.z - -62.0) ** 2;
+      if (carnivalDistrict.isActive() || distCarnivalSq <= 115.0 * 115.0) {
+        carnivalDistrict.update(smoothDt, elapsedTime, playerPos, camera, keys);
+      }
       if (heartline) {
         heartline.update(dt, elapsedTime, playerPos);
         if (heartline.consumeExitDisembark(_heartlineExitPos)) {
@@ -2774,11 +2816,19 @@ export function createPlayerController(
         const lakeMemoryActive = wizardingSchool.isLakeMemoryActive();
         const isElevatorFpv = Boolean(dreamCastle?.nav.isElevatorFpvActive);
         const isCastleFocusActive = Boolean(dreamCastle?.nav.activeCameraFocus);
+        const isAnyCastleRoomCamActive = Boolean(
+          dreamCastle?.floor1Rooms.getCameraState().active ||
+            dreamCastle?.floor2Rooms.getCameraState().active ||
+            dreamCastle?.floor2CreativeWing.getCameraState().active ||
+            dreamCastle?.floor3Rooms.getCameraState().active ||
+            brickWorkshop?.isActive(),
+        );
         const isCameraControlMode =
           cameraMode === 'camera-control' &&
           !lakeMemoryActive &&
           !isElevatorFpv &&
-          !isCastleFocusActive;
+          !isCastleFocusActive &&
+          !isAnyCastleRoomCamActive;
 
         // During Castle Cinematic Focus:
         // WASD + R/F (or PageUp/PageDown) physically shifts the camera position (CAMERA POSITION != CAMERA ROTATION)
@@ -3223,11 +3273,15 @@ export function createPlayerController(
           avatar.group.rotation.set(0, facingYaw + spinYawOffset, 0);
         }
         avatar.group.visible = true;
+        const hasThirdPersonActivityCam =
+          Boolean(castleFocusNow) &&
+          !isElevatorFpv &&
+          !castleFocusNow?.isFirstPersonSeated;
         avatar.setFirstPersonVisibility(
-          cameraMode === 'first-person' ||
-            isElevatorFpv ||
-            isCastleSitting ||
-            Boolean(castleFocusNow?.isFirstPersonSeated),
+          !hasThirdPersonActivityCam &&
+            (cameraMode === 'first-person' ||
+              isElevatorFpv ||
+              Boolean(castleFocusNow?.isFirstPersonSeated)),
         );
         if (dreamCastle?.nav.activeCameraFocus?.mode === 'entrance') {
           avatar.setRaisingHand(dreamCastle.nav.isEntranceRoseHandoverMoment());
@@ -3288,8 +3342,8 @@ export function createPlayerController(
           const camFwdIn = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
           const camRightIn = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
           const camUpIn =
-            (keys.has('KeyR') || keys.has('PageUp') || keys.has('KeyE') ? 1 : 0) -
-            (keys.has('KeyF') || keys.has('PageDown') || keys.has('KeyQ') ? 1 : 0);
+            (keys.has('KeyR') || keys.has('PageUp') ? 1 : 0) -
+            (keys.has('KeyF') || keys.has('PageDown') ? 1 : 0);
 
           const fwdX = Math.sin(cameraYaw);
           const fwdZ = Math.cos(cameraYaw);
@@ -3415,6 +3469,10 @@ export function createPlayerController(
           currentLookAt.lerp(cameraTargetLookAt, dampAlpha(14.0, dt));
           camera.position.copy(currentCamPos);
           camera.lookAt(currentLookAt);
+          if (Math.abs(camera.fov - fpvZoomFov) > 0.04) {
+            camera.fov = dampValue(camera.fov, fpvZoomFov, 10.0, dt);
+            camera.updateProjectionMatrix();
+          }
         } else if ((cameraMode === 'first-person' || isElevatorFpv) && !lakeMemoryActive) {
           const fpvEyeHeight =
             isElevatorFpv && dreamCastle
@@ -3433,7 +3491,26 @@ export function createPlayerController(
             eyePos.z + Math.cos(cameraYaw) * Math.cos(cameraPitch) * lookDist,
           );
           camera.lookAt(_desiredLookAt);
+          if (Math.abs(camera.fov - fpvZoomFov) > 0.04) {
+            camera.fov = dampValue(camera.fov, fpvZoomFov, 10.0, dt);
+            camera.updateProjectionMatrix();
+          }
         } else {
+          // Telephoto zoom magnification when zoomed in close (< 3.0m) in third-person
+          const closeZoomT = THREE.MathUtils.clamp(
+            (3.0 - targetCameraDistance) / (3.0 - 0.95),
+            0,
+            1,
+          );
+          const thirdPersonTargetFov = THREE.MathUtils.lerp(60.0, 18.0, closeZoomT);
+          if (
+            !brickCamNow &&
+            !dreamCastle?.getCameraFocus()?.fov &&
+            Math.abs(camera.fov - thirdPersonTargetFov) > 0.04
+          ) {
+            camera.fov = dampValue(camera.fov, thirdPersonTargetFov, 10.0, dt);
+            camera.updateProjectionMatrix();
+          }
           _desiredLookAt.set(
             playerPos.x,
             playerPos.y + 1.38,
@@ -3648,25 +3725,45 @@ export function createPlayerController(
       }
 
       // Advance the MagicFlight, MagicMysteryBox, WizardingSchool, PlayfulBrickWorkshop & DreamCastle systems
+      // with distance gating to avoid unnecessary per-frame CPU overhead when exploring distant districts
       magicFlight.update(dt, elapsedTime);
       mysteryBox.update(dt, elapsedTime);
-      wizardingSchool.update(dt, elapsedTime, playerPos);
-      brickWorkshop?.update(dt, elapsedTime, playerPos, keys);
+
+      const distSchoolSq =
+        (playerPos.x - 0.0) ** 2 + (playerPos.z - 55.0) ** 2;
+      if (wizardingSchool.isDialogueActive() || distSchoolSq <= 125.0 * 125.0) {
+        wizardingSchool.update(dt, elapsedTime, playerPos);
+      }
+
+      if (brickWorkshop) {
+        const distBrickSq =
+          (playerPos.x - -80.0) ** 2 + (playerPos.z - 5.0) ** 2;
+        if (brickWorkshop.isActive() || distBrickSq <= 75.0 * 75.0) {
+          brickWorkshop.update(dt, elapsedTime, playerPos, keys);
+        }
+      }
+
       if (dreamCastle) {
-        dreamCastle.update(dt, playerPos, elapsedTime, keys);
-        if (dreamCastle.nav.hasTriggeredEntranceReveal) {
-          const clx = playerPos.x - dreamCastle.nav.originX;
-          const clz = playerPos.z - dreamCastle.nav.originZ;
-          const cpy = playerPos.y - dreamCastle.nav.baseY;
-          // Player enters the house: inside castle perimeter (lz >= -15.4 to 15.0, |lx| <= 15.0)
-          const isInsideHouse =
-            Math.abs(clx) <= 15.0 &&
-            clz >= -15.4 &&
-            clz <= 15.0 &&
-            cpy >= -0.5;
-          if (isInsideHouse && !avatar.isHairRoseVisible?.()) {
-            avatar.setHairRoseVisible?.(true);
-            avatar.setRoseHeld(false);
+        const clx = playerPos.x - dreamCastle.nav.originX;
+        const clz = playerPos.z - dreamCastle.nav.originZ;
+        const distCastleSq = clx * clx + clz * clz;
+        if (
+          distCastleSq <= 95.0 * 95.0 ||
+          dreamCastle.nav.activeCameraFocus
+        ) {
+          dreamCastle.update(dt, playerPos, elapsedTime, keys);
+          if (dreamCastle.nav.hasTriggeredEntranceReveal) {
+            const cpy = playerPos.y - dreamCastle.nav.baseY;
+            // Player enters the house: inside castle perimeter (lz >= -15.4 to 15.0, |lx| <= 15.0)
+            const isInsideHouse =
+              Math.abs(clx) <= 15.0 &&
+              clz >= -15.4 &&
+              clz <= 15.0 &&
+              cpy >= -0.5;
+            if (isInsideHouse && !avatar.isHairRoseVisible?.()) {
+              avatar.setHairRoseVisible?.(true);
+              avatar.setRoseHeld(false);
+            }
           }
         }
       }

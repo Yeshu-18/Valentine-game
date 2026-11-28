@@ -5,6 +5,10 @@ import { DreamCastleMaterials } from './CastleMaterials';
 import { MicroPropLibrary } from './CastleCreativeWingMicroProps';
 import { CastleJewelleryAtelier, JewelleryAvatarBridge } from './CastleJewelleryAtelier';
 import { CastleTabletopWorld } from './CastleTabletopWorld';
+import {
+  PORTRAIT_ATELIER_BACKDROP_CANDIDATES,
+  resolveFirstAvailableImageUrl,
+} from '../photoLocationsConfig';
 
 export type CreativeWingActiveCameraMode =
   | 'none'
@@ -1298,6 +1302,17 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
     backdropScreenMesh.position.set(-0.02, 1.9, 0);
     backdropFrameGroup.add(backdropScreenMesh);
 
+    // Auto-load custom studio backdrop if /public/assets/harsha/atelier-backdrop.(jpg|png) is present
+    if (typeof window !== 'undefined') {
+      resolveFirstAvailableImageUrl(PORTRAIT_ATELIER_BACKDROP_CANDIDATES).then(
+        (resolvedUrl) => {
+          if (resolvedUrl && !this.hasCustomBackdrop) {
+            this.setCustomPhotoBackdrop(resolvedUrl, true);
+          }
+        },
+      );
+    }
+
     // Studio Flash Overlay Plane right in front of camera lens for shutter burst
     const flashGeo = tracker.trackGeo(new THREE.PlaneGeometry(4.35, 3.65));
     flashGeo.rotateY(-Math.PI / 2);
@@ -2211,7 +2226,7 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
    * Section 8–10: Custom Photo Backdrop Loader with Aspect-Ratio-Preserving Cover/Fit Framing,
    * Texture Reuse, and Zero Blob URL Leaks.
    */
-  public setCustomPhotoBackdrop(imageSource: string): void {
+  public setCustomPhotoBackdrop(imageSource: string, silent = false): void {
     if (!imageSource || typeof Image === 'undefined' || !this.customBackdropCanvas) return;
 
     const isBlobUrl = imageSource.startsWith('blob:');
@@ -2223,6 +2238,7 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
       if (isBlobUrl) {
         URL.revokeObjectURL(imageSource);
       }
+      if (silent && this.hasCustomBackdrop) return;
       if (!this.customBackdropCanvas || img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
       const ctx = this.customBackdropCanvas.getContext('2d');
       if (!ctx) return;
@@ -2285,7 +2301,12 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
       this.activeBackdropIndex = 6;
       this.backdropScreenMat.map = this.backdropTextures[6];
       this.backdropScreenMat.needsUpdate = true;
-      this.activeCaption = 'The Portrait Atelier ✧ Custom Photo Backdrop Active';
+      if (this.portraitCount === 0) {
+        this.drawFilmStripCanvas(1.0);
+      }
+      if (!silent) {
+        this.activeCaption = 'The Portrait Atelier ✧ Custom Photo Backdrop Active';
+      }
     };
     img.onerror = () => {
       if (isBlobUrl) {
@@ -2565,24 +2586,97 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
       }
 
       if (this.activeBackdropIndex < 6) {
-        ctx.fillStyle = 'rgba(255, 241, 242, 0.92)';
+        // Warm studio portrait of Harsha in front of the selected preset backdrop
+        // 1. Flowing dark hair back layer
+        ctx.fillStyle = '#1c1218';
         ctx.beginPath();
-        ctx.arc(128, 128, 34, 0, Math.PI * 2);
+        ctx.ellipse(128, 138, 42, 54, 0, 0, Math.PI * 2);
         ctx.fill();
+
+        // 2. Rose-pink royal couture gown & shoulders
+        const gownGrad = ctx.createLinearGradient(68, 185, 188, 305);
+        gownGrad.addColorStop(0, '#f472b6');
+        gownGrad.addColorStop(0.5, '#db2777');
+        gownGrad.addColorStop(1, '#9d174d');
+        ctx.fillStyle = gownGrad;
         ctx.beginPath();
-        ctx.moveTo(68, 290);
-        ctx.quadraticCurveTo(128, 168, 188, 290);
+        ctx.moveTo(64, 308);
+        ctx.quadraticCurveTo(92, 184, 128, 184);
+        ctx.quadraticCurveTo(164, 184, 192, 308);
         ctx.closePath();
         ctx.fill();
 
-        // Crown emblem
+        // Gown champagne-gold sweetheart neckline trim
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(98, 206);
+        ctx.quadraticCurveTo(128, 224, 158, 206);
+        ctx.stroke();
+
+        // 3. Neck & Golden Heart Necklace Pendant
+        ctx.fillStyle = '#d99b78';
+        ctx.fillRect(118, 158, 20, 28);
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(128, 174, 14, 0.2, Math.PI - 0.2);
+        ctx.stroke();
+        ctx.fillStyle = '#fb7185';
+        ctx.beginPath();
+        ctx.arc(128, 189, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 4. Warm face oval
+        ctx.fillStyle = '#e4a887';
+        ctx.beginPath();
+        ctx.ellipse(128, 128, 31, 37, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Soft rosy cheeks
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.26)';
+        ctx.beginPath();
+        ctx.arc(109, 136, 7, 0, Math.PI * 2);
+        ctx.arc(147, 136, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Expressive eyes & gentle smile
+        ctx.fillStyle = '#1f1218';
+        ctx.beginPath();
+        ctx.ellipse(115, 124, 3.8, 2.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(141, 124, 3.8, 2.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(116, 123, 1.1, 0, Math.PI * 2);
+        ctx.arc(142, 123, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#9f1239';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(128, 138, 10, 0.18 * Math.PI, 0.82 * Math.PI);
+        ctx.stroke();
+
+        // Front hair bangs & crimson hair rose
+        ctx.fillStyle = '#1c1218';
+        ctx.beginPath();
+        ctx.arc(128, 118, 32, Math.PI * 1.05, Math.PI * 1.95);
+        ctx.fill();
+
+        ctx.fillStyle = '#e11d48';
+        ctx.beginPath();
+        ctx.arc(154, 104, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 5. Royal Princess Crown emblem
         ctx.fillStyle = '#fde047';
         ctx.beginPath();
-        ctx.moveTo(104, 92);
-        ctx.lineTo(114, 70);
+        ctx.moveTo(106, 92);
+        ctx.lineTo(115, 72);
         ctx.lineTo(128, 84);
-        ctx.lineTo(142, 70);
-        ctx.lineTo(152, 92);
+        ctx.lineTo(141, 72);
+        ctx.lineTo(150, 92);
         ctx.closePath();
         ctx.fill();
       }
@@ -2925,16 +3019,24 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
     let seatYawOut: number | undefined = undefined;
 
     if (this.activeCameraMode === 'portrait_atelier') {
+      const harshaWorldX = this.originX + 13.55;
+      const harshaWorldY = this.baseY + this.y0;
+      const harshaWorldZ = this.originZ - 10.6;
+      _scratchSeatWorldPos.set(harshaWorldX, harshaWorldY, harshaWorldZ);
+      seatPosOut = _scratchSeatWorldPos;
+      seatYawOut = -Math.PI / 2; // Facing West toward the studio camera lens
+
       _scratchCamWorldPos.set(
-        this.originX + 10.85,
-        this.baseY + this.y0 + 1.56,
+        this.originX + 11.68,
+        this.baseY + this.y0 + 1.46,
         this.originZ - 10.6,
       );
       _scratchLookWorldPos.set(
-        _scratchCamWorldPos.x + dirX * 4.3,
-        _scratchCamWorldPos.y + dirY * 3.2 + 0.08,
-        _scratchCamWorldPos.z + dirZ * 4.3,
+        _scratchCamWorldPos.x + dirX * 1.87,
+        _scratchCamWorldPos.y + dirY * 1.65 - 0.1,
+        _scratchCamWorldPos.z + dirZ * 1.87,
       );
+      activeFov = 50.0;
     } else if (this.activeCameraMode === 'film_strip_developing') {
       // =====================================================================
       // SECTIONS 5, 6 & 12: PORTRAIT ATELIER + FILM STRIP + RETURN CINEMATIC (0.0s -> 15.2s)
@@ -2947,8 +3049,8 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
       seatPosOut = _scratchSeatWorldPos;
       seatYawOut = -Math.PI / 2; // Facing West toward the studio lens
 
-      const studioCamX = this.originX + 10.85;
-      const studioCamY = this.baseY + this.y0 + 1.52;
+      const studioCamX = this.originX + 11.68;
+      const studioCamY = this.baseY + this.y0 + 1.48;
       const studioCamZ = this.originZ - 10.6;
 
       // Wall-mounted Memory Film Display on North Studio Wall (lx = 9.75, lz = -6.62, facing +Z / South)
@@ -2962,12 +3064,12 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
         const u = smoothStep01(pT / 2.8);
         const latSlide = Math.sin(u * Math.PI) * 0.14;
         _scratchCamWorldPos.set(
-          THREE.MathUtils.lerp(studioCamX - 0.35, studioCamX + 0.45, u),
+          THREE.MathUtils.lerp(studioCamX - 0.12, studioCamX + 0.25, u),
           studioCamY,
           studioCamZ + latSlide,
         );
         _scratchLookWorldPos.set(harshaWorldX, harshaWorldY + 1.38, harshaWorldZ);
-        activeFov = THREE.MathUtils.lerp(54, 48, u);
+        activeFov = THREE.MathUtils.lerp(52, 47, u);
       } else if (pT < 6.0) {
         // PHASE B: PERSONAL PORTRAIT FRAMING (2.8s -> 6.0s)
         // Slow lingering camera arc: Front -> Front 3/4 -> Subtle Side -> Return toward Front 3/4
@@ -3159,8 +3261,9 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
         );
       }
       if (this.activeCameraMode === 'portrait_atelier') {
+        const range = this.hasCustomBackdrop ? '1-7' : '1-6';
         return (
-          '[C] Take Portrait · [1-6] Backdrop (' +
+          `[C] Take Portrait · [${range}] Backdrop (` +
           BACKDROP_NAMES[this.activeBackdropIndex] +
           ') · [E] Exit Camera'
         );
@@ -3173,9 +3276,10 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
 
     // Room 1: Portrait Atelier (lx in [8.8, 15.3], lz in [-14.8, -6.4])
     if (lx >= 8.8 && lx <= 15.3 && lz >= -14.8 && lz <= -6.4) {
+      const backdropRange = this.hasCustomBackdrop ? '1-7' : '1-6';
       // Near Physical Custom Backdrop Case (South-West wall at lx = 10.2, lz = -14.1)
       if (Math.hypot(lx - 10.2, lz - (-14.1)) <= 1.25) {
-        return '[E] Place Personal Backdrop · [1-6] Switch Studio Backdrop';
+        return `[E] Place Personal Backdrop · [${backdropRange}] Switch Studio Backdrop`;
       }
       // Near Wall-Mounted Memory Film Display (North wall at lx = 9.75, lz = -6.62)
       if (Math.hypot(lx - 9.75, lz - (-6.85)) <= 1.35) {
@@ -3189,7 +3293,7 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
           playerPos.z - this.lastPhotoCaptureContext.worldPosition.z,
         ) <= 0.95;
       if (Math.hypot(lx - 13.55, lz - (-10.6)) <= 1.25 || nearLastMarker) {
-        return '[E] Take Portrait · [1-6] Switch Backdrop · [I] Inspect Film';
+        return `[E] Take Portrait · [${backdropRange}] Switch Backdrop · [I] Inspect Film`;
       }
       if (this.filmStripStage === 'developed_ready_to_inspect') {
         return '[E] Inspect Film · [K] Keep Memory · [C] Take Portrait';
@@ -3297,6 +3401,8 @@ export class CreativeWing implements CastleFloor2CreativeWingBundle {
       if (this.filmStripStage === 'developed_ready_to_inspect') {
         return this.inspectFilmStrip();
       }
+      this.commitLastPhotoCaptureContext();
+      this.avatarBridge?.setActivityPose?.('photo_pose_1');
       this.activeCameraMode = 'portrait_atelier';
       this.cameraTransitionElapsed = 0.0;
       this.camLookYaw = 0.0;
