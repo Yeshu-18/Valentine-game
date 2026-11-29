@@ -1132,9 +1132,10 @@ export function createPlayerController(
 
   /**
    * Initiates mounting when within 3.2m of the Travel Stand, or dismounting when flying.
+   * Returns true if an active prompt or attraction consumed the E key press.
    */
-  function handleInteractBroom() {
-    dispatchActivePromptAction();
+  function handleInteractBroom(): boolean {
+    return dispatchActivePromptAction();
   }
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -1175,22 +1176,25 @@ export function createPlayerController(
     // - Enter advances one dialogue line (if typing, reveals full text first; if waiting_for_input, advances to next beat)
     // - Esc immediately skips the active dialogue/cinematic sequence and restores gameplay
     if (e.code === 'Enter' || e.code === 'NumpadEnter') {
-      e.preventDefault();
       if (getActiveAuroraDialogue()) {
+        e.preventDefault();
         requestDialogueAdvance('keyboard_enter');
         return;
       }
       if (dreamCastle?.nav.activeCameraFocus?.mode === 'entrance') {
+        e.preventDefault();
         dreamCastle.nav.advanceEntranceCinematicBeat();
         onTelemetryChange?.(buildTelemetry());
         return;
       }
       if (dreamCastle?.floor2CreativeWing.tabletopWorld.isTransitionActive()) {
+        e.preventDefault();
         dreamCastle.floor2CreativeWing.tabletopWorld.advanceOrContinueCinematic();
         onTelemetryChange?.(buildTelemetry());
         return;
       }
       if (dreamCastle?.nav.activeCameraFocus) {
+        e.preventDefault();
         dreamCastle.nav.skipCameraFocus();
         return;
       }
@@ -1204,6 +1208,7 @@ export function createPlayerController(
         );
       }
       if (brickWorkshop?.handleKeyAction(e.key, playerPos)) {
+        e.preventDefault();
         onTelemetryChange?.(buildTelemetry());
         return;
       }
@@ -1214,6 +1219,7 @@ export function createPlayerController(
           dreamCastle.floor2CreativeWing.handleKeyAction(e.key) ||
           dreamCastle.floor1Rooms.handleKeyAction(e.code))
       ) {
+        e.preventDefault();
         onTelemetryChange?.(buildTelemetry());
         return;
       }
@@ -1224,10 +1230,13 @@ export function createPlayerController(
         carnivalDistrict.isActive() ||
         flightDialogueActive
       ) {
+        e.preventDefault();
         handleAdvanceDialogue();
         return;
       }
-      dispatchActivePromptAction();
+      if (dispatchActivePromptAction()) {
+        e.preventDefault();
+      }
       return;
     }
 
@@ -1406,11 +1415,12 @@ export function createPlayerController(
       toggleCameraMode();
       onTelemetryChange?.(buildTelemetry());
     } else if (e.code === 'KeyE' && !e.repeat) {
-      e.preventDefault();
-      if (cameraMode === 'camera-control') {
-        setCameraMode('third-person');
+      if (handleInteractBroom()) {
+        e.preventDefault();
+        if (cameraMode === 'camera-control') {
+          setCameraMode('third-person');
+        }
       }
-      handleInteractBroom();
     } else if (e.code === 'KeyF' && !e.repeat && locomotionState === 'flight') {
       // Pressing F while flying dismounts the broom and sends it home
       dismountBroomAndReturnToStand();

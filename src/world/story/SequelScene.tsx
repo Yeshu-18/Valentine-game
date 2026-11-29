@@ -107,6 +107,8 @@ export interface SequelSceneProps {
   onZoomCamera?: (deltaDistance: number) => void;
   onSetCameraViewPreset?: (preset: PrivateCameraViewPreset) => void;
   onExitInteractionMode?: () => void;
+  onSkipIntro?: () => void;
+  onReplayIntro?: () => void;
   onReturnToDreamWorld: () => void;
   onReplayFullStory: () => void;
 }
@@ -122,6 +124,8 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
   onZoomCamera,
   onSetCameraViewPreset,
   onExitInteractionMode,
+  onSkipIntro,
+  onReplayIntro,
   onReturnToDreamWorld,
   onReplayFullStory,
 }) => {
@@ -421,6 +425,18 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
   const isTelescopeMode = telemetry.interactionMode === 'TELESCOPE';
   const isSeatedMode = telemetry.interactionMode === 'SEATED_LOVESEAT';
   const isProposalMode = telemetry.interactionMode === 'PROPOSAL_SEQUENCE';
+  const isIntroActive = Boolean(telemetry.introActive);
+  const introProgress = telemetry.introProgress ?? 1;
+  const introVeilOpacity = isIntroActive
+    ? Math.max(0, 1 - Math.min(1, introProgress / 0.28))
+    : 0;
+  const introCardOpacity = isIntroActive
+    ? introProgress < 0.16
+      ? introProgress / 0.16
+      : introProgress > 0.76
+        ? Math.max(0, (0.94 - introProgress) / 0.18)
+        : 1
+    : 0;
   const discoveredMask = telemetry.discoveredLettersMask ?? 0;
   const connectedCount = telemetry.connectedSkyNodesCount;
 
@@ -461,6 +477,68 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 select-none font-sans">
+      {/* Private World Entry Intro Animation Overlay (Portal Threshold Veil, Poetic Title Card & Skip Control) */}
+      {isIntroActive && (
+        <div
+          className="pointer-events-none fixed inset-0 z-40 overflow-hidden"
+          aria-live="polite"
+        >
+          {/* Rose-Gold & Starlight Special Gate Portal Dissolve Veil */}
+          {introVeilOpacity > 0.01 && (
+            <div
+              className="absolute inset-0"
+              style={{
+                opacity: introVeilOpacity,
+                background:
+                  'radial-gradient(circle at 50% 48%, rgba(251, 191, 36, 0.55) 0%, rgba(244, 63, 94, 0.38) 38%, rgba(4, 9, 20, 0.92) 100%)',
+              }}
+            />
+          )}
+
+          {/* Top-Center Poetic Sanctuary Arrival Card (Unobstructed 3D Center) */}
+          {introCardOpacity > 0.01 && (
+            <div
+              className="absolute inset-x-0 top-[11%] flex flex-col items-center justify-center px-6 text-center"
+              style={{ opacity: introCardOpacity }}
+            >
+              <div className="px-9 py-5 rounded-2xl bg-gradient-to-b from-slate-950/75 via-slate-950/45 to-transparent border border-amber-200/15">
+                <p className="text-[11px] font-semibold tracking-[0.28em] uppercase text-amber-200/90 mb-1.5">
+                  Part VI &middot; Beyond The Special Gate
+                </p>
+                <h2 className="font-display text-2xl sm:text-4xl font-semibold tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]">
+                  &ldquo;Under a Sky Written Only For Us&rdquo;
+                </h2>
+                <p className="mt-1.5 text-xs sm:text-sm text-sky-200/85 font-medium">
+                  The Moonlit Stargazing Sanctuary &amp; Proposal Peninsula
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Bottom-Right Intro Stage Indicator & Skip Intro [Esc] Button */}
+          <div className="pointer-events-auto absolute bottom-24 right-6 flex items-center gap-3 px-4 py-2.5 rounded-xl bg-slate-950/90 border border-amber-300/30 text-xs text-slate-200 shadow-2xl">
+            <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="text-amber-100/90 font-medium">
+              {telemetry.introStageLabel ||
+                'Crossing the Special Gate Threshold'}
+            </span>
+            <span aria-hidden="true" className="text-slate-600">
+              &middot;
+            </span>
+            <button
+              type="button"
+              onClick={onSkipIntro}
+              className="flex items-center gap-1.5 text-slate-200 hover:text-amber-300 font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <span>Skip Intro</span>
+              <kbd className="px-1.5 py-0.5 rounded bg-slate-900 border border-white/15 font-mono text-[11px] text-amber-300">
+                Esc
+              </kbd>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Dedicated Telescope Eyepiece View Overlay */}
       {isTelescopeMode && telemetry.telescopeView && (
         <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-between p-8">
@@ -698,6 +776,7 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
 
       {/* Contextual Proximity Interaction Prompt */}
       {activePrompt &&
+        !isIntroActive &&
         telemetry.interactionMode === 'NONE' &&
         !telemetry.isTopDownView && (
           <div className="pointer-events-auto absolute bottom-28 left-1/2 -translate-x-1/2 flex items-center gap-3 bg-slate-950/95 border border-amber-300/45 rounded-xl px-4 py-2.5 text-white shadow-[0_0_28px_rgba(251,191,36,0.22)]">
@@ -904,6 +983,23 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
                     <span>Exit & Stop Song</span>
                   </button>
                 )}
+                {onReplayIntro && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      if (!audioMutedRef.current) {
+                        audioRef.current?.playSpecialGatePortalChime();
+                      }
+                      onReplayIntro();
+                    }}
+                    className="px-2.5 py-1 text-xs font-medium rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-300/35 flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    title="Replay the Private World Threshold Intro Animation"
+                  >
+                    <Sparkles className="w-3 h-3 text-amber-300" />
+                    <span>Replay Intro</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onReplayFullStory}
@@ -940,3 +1036,4 @@ export const SequelScene: React.FC<SequelSceneProps> = ({
 };
 
 export default SequelScene;
+

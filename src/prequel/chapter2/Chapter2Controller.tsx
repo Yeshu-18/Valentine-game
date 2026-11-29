@@ -88,19 +88,33 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
+    // Software-WebGL Guard & Renderer Initialization
+    const isSoftwareGl = (() => {
+      const probe = document.createElement('canvas');
+      const gl = probe.getContext('webgl2');
+      if (!gl) return true;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+      const gpu = String(gl.getParameter(param));
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    })();
+
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.24;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2),
+    );
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -111,10 +125,11 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
     scene.fog = new THREE.FogExp2(0x090d16, 0.011);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmremGenerator.fromScene(
+    const envTexture = pmremGenerator.fromScene(
       new RoomEnvironment(),
       0.04,
     ).texture;
+    scene.environment = envTexture;
     pmremGenerator.dispose();
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.06, 240);
@@ -124,9 +139,17 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
 
     const moonLight = new THREE.DirectionalLight(0x93c5fd, 0.85);
     moonLight.position.set(16, 30, -24);
-    moonLight.castShadow = true;
+    moonLight.castShadow = !isSoftwareGl;
     moonLight.shadow.mapSize.set(1024, 1024);
+    moonLight.shadow.camera.near = 1;
+    moonLight.shadow.camera.far = 95;
+    moonLight.shadow.camera.left = -22;
+    moonLight.shadow.camera.right = 22;
+    moonLight.shadow.camera.top = 22;
+    moonLight.shadow.camera.bottom = -22;
+    moonLight.shadow.bias = -0.0005;
     scene.add(moonLight);
+    scene.add(moonLight.target);
 
     // 2. Build Connected 3-Stage Route Environment, Car Interior, Lighting, Character Rig & Camera Director
     const journeyEnv = createCarJourneyEnvironment();
@@ -320,6 +343,7 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
     // 5. Continuous Render & Narrative Progression Loop
     const clock = new THREE.Clock();
     let rafId = 0;
+    let isDisposed = false;
     let uiThrottle = 0;
     const faceWorldPos = new THREE.Vector3();
 
@@ -328,8 +352,29 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
       0,
     );
 
+    const afterDraw = (cb: () => void) => {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (!gl || !gl.fenceSync) {
+        rafId = window.setTimeout(cb, 80);
+        return;
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (isDisposed) return;
+        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (state === gl.UNSIGNALED) {
+          rafId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          rafId = window.setTimeout(cb, 80);
+        }
+      };
+      rafId = window.setTimeout(poll, 5);
+    };
+
     const animate = () => {
-      rafId = requestAnimationFrame(animate);
+      if (isDisposed) return;
       const dt = Math.min(clock.getDelta(), 0.05);
       const elapsed = clock.getElapsedTime();
 
@@ -385,6 +430,19 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
       if (telemetry.hitRoadJointBump) {
         audio.playSuspensionBump();
       }
+
+      // Keep moonLight shadow frustum centered around the moving vehicle along the 600m route
+      moonLight.position.set(
+        telemetry.worldX + 16,
+        30,
+        telemetry.worldZ - 18,
+      );
+      moonLight.target.position.set(
+        telemetry.worldX,
+        0,
+        telemetry.worldZ,
+      );
+      moonLight.target.updateMatrixWorld();
 
       // Animate Exterior Masked Figure walking toward rear right door in Scene 4.3 / 5.1
       let figureWalkProgress = 0;
@@ -541,12 +599,19 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
           ),
         );
       }
+      if (isSoftwareGl) {
+        afterDraw(animate);
+      } else {
+        rafId = requestAnimationFrame(animate);
+      }
     };
 
-    rafId = requestAnimationFrame(animate);
+    animate();
 
     return () => {
+      isDisposed = true;
       cancelAnimationFrame(rafId);
+      clearTimeout(rafId);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       renderer.domElement.removeEventListener('mousedown', onMouseDown);
@@ -559,6 +624,7 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
       carLighting.dispose();
       carInterior.dispose();
       journeyEnv.dispose();
+      envTexture.dispose();
       renderer.dispose();
     };
   }, []);
@@ -651,7 +717,7 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
         style={{ opacity: blackoutAlpha }}
       >
         {sceneState === 'SCENE_5_CONTROLLED_BLACKOUT' && (
-          <div className="max-w-lg space-y-3 animate-pulse">
+          <div className="max-w-lg space-y-3">
             <div className="text-[11px] uppercase tracking-[0.35em] text-amber-400/80">
               Scene 5.2 · Controlled Blackout
             </div>
@@ -664,10 +730,10 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
 
       {/* Top Narrative Header */}
       <div className="absolute top-3 left-4 right-4 z-30 flex flex-wrap items-center justify-between gap-3 pointer-events-none">
-        <div className="pointer-events-auto flex items-center gap-3 bg-slate-950/85 border border-slate-800/80 backdrop-blur-md px-3.5 py-2 rounded-lg shadow-xl">
+        <div className="pointer-events-auto flex items-center gap-3 bg-slate-950/92 border border-slate-800/80 px-3.5 py-2 rounded-lg shadow-xl">
           <div>
             <div className="flex items-center gap-2">
-              <span className="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+              <span className="inline-block w-2 h-2 rounded-full bg-amber-400" />
               <span className="text-[11px] font-semibold uppercase tracking-[0.22em] text-amber-400">
                 {isCell04Scene
                   ? 'Act II · Chapter 3 Opening: Cell 04'
@@ -766,7 +832,7 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
 
       {/* Subtle Phone Notification Cue during Scene 3 */}
       {showPhoneMessage && (
-        <div className="pointer-events-none absolute top-20 right-6 z-30 bg-slate-950/90 border border-amber-500/40 backdrop-blur-md px-4 py-3 rounded-xl shadow-2xl max-w-xs">
+        <div className="pointer-events-none absolute top-20 right-6 z-30 bg-slate-950/95 border border-amber-500/40 px-4 py-3 rounded-xl shadow-2xl max-w-xs">
           <div className="text-[10px] font-mono uppercase tracking-widest text-amber-400/90">
             13 Feb 2027 · 10:42 PM
           </div>
@@ -778,7 +844,7 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
 
       {/* Scene & Camera Director Drawer */}
       {devHudOpen && (
-        <div className="absolute top-16 right-4 z-30 w-96 max-h-[76vh] overflow-y-auto bg-slate-950/95 border border-slate-800/90 backdrop-blur-xl rounded-xl p-4 shadow-2xl space-y-4">
+        <div className="absolute top-16 right-4 z-30 w-96 max-h-[76vh] overflow-y-auto bg-slate-950/95 border border-slate-800/90 rounded-xl p-4 shadow-2xl space-y-4">
           <div>
             <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-400 mb-2">
               Jump to Scene Beat (Scenes 1 &rarr; 5 &rarr; Cell 04)
@@ -812,7 +878,7 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
       {/* Bottom Narrative Caption + Instant Camera Angle Bar + Rear-Seat Observation Controls */}
       <div className="absolute bottom-3 left-4 right-4 z-30 flex flex-col items-center gap-2 pointer-events-none">
         {/* Subtitle / Narrative Caption */}
-        <div className="max-w-2xl text-center bg-slate-950/85 border border-slate-800/80 backdrop-blur-md px-5 py-2 rounded-xl shadow-2xl">
+        <div className="max-w-2xl text-center bg-slate-950/92 border border-slate-800/80 px-5 py-2 rounded-xl shadow-2xl">
           <div className="text-[10px] font-mono uppercase tracking-[0.25em] text-amber-400/85 mb-0.5">
             {stageTitle}
           </div>
@@ -822,7 +888,7 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
         </div>
 
         {/* Always-Visible Instant Camera Switcher Bar */}
-        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 bg-slate-950/90 border border-slate-800/90 backdrop-blur-md px-3 py-1.5 rounded-lg shadow-xl">
+        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 bg-slate-950/92 border border-slate-800/90 px-3 py-1.5 rounded-lg shadow-xl">
           <span className="text-[10px] font-mono uppercase tracking-wider text-sky-400 mr-1">
             Camera [V]:
           </span>
@@ -855,7 +921,7 @@ export const Chapter2Controller: React.FC<Chapter2ControllerProps> = ({
         </div>
 
         {/* Interactive Player Observation Controls + Timeline Progress */}
-        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 bg-slate-950/90 border border-slate-800/90 backdrop-blur-md px-3.5 py-1.5 rounded-lg shadow-xl">
+        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 bg-slate-950/92 border border-slate-800/90 px-3.5 py-1.5 rounded-lg shadow-xl">
           <span className="text-[11px] uppercase tracking-wider text-slate-400 mr-1">
             Drag Mouse to Orbit &middot; Scroll to Zoom &middot; Look:
           </span>

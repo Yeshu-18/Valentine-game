@@ -758,11 +758,11 @@ export const Cell04Controller: React.FC<Cell04ControllerProps> = ({
               100% { transform: translateY(108%); }
             }
             @keyframes cell04WakeBlur {
-              0%   { opacity: 1; backdrop-filter: blur(14px); }
-              30%  { opacity: 0.88; backdrop-filter: blur(8px); }
-              48%  { opacity: 0.96; backdrop-filter: blur(12px); }
-              85%  { opacity: 0.25; backdrop-filter: blur(2px); }
-              100% { opacity: 0; backdrop-filter: blur(0px); }
+              0%   { opacity: 1; }
+              30%  { opacity: 0.88; }
+              48%  { opacity: 0.96; }
+              85%  { opacity: 0.25; }
+              100% { opacity: 0; }
             }
           `}</style>
           {/* Optical grogginess blur & peripheral vignette */}
@@ -940,7 +940,7 @@ export const Cell04Controller: React.FC<Cell04ControllerProps> = ({
           onMouseUp={handlePhotoMouseUp}
           onMouseLeave={handlePhotoMouseUp}
           onWheel={handlePhotoWheel}
-          className="fixed inset-0 z-40 flex flex-col items-center justify-between p-6 bg-black/80 backdrop-blur-sm"
+          className="fixed inset-0 z-40 flex flex-col items-center justify-between p-6 bg-black/88"
         >
           {/* Top Bar */}
           <div className="w-full max-w-2xl flex items-center justify-between px-4 py-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800">
@@ -1098,7 +1098,7 @@ export const Cell04Controller: React.FC<Cell04ControllerProps> = ({
         <div
           role="dialog"
           aria-label="Memory I — Project Hail Mary"
-          className="fixed inset-0 z-40 flex items-center justify-center p-6 bg-black/85 backdrop-blur-md"
+          className="fixed inset-0 z-40 flex items-center justify-center p-6 bg-black/90"
         >
           <div className="relative w-full max-w-xl rounded-2xl bg-zinc-950 border border-amber-500/30 shadow-2xl overflow-hidden">
             {/* Visual Cinema Vignette Canvas */}
@@ -1345,7 +1345,7 @@ export const Cell04Controller: React.FC<Cell04ControllerProps> = ({
         <div
           role="dialog"
           aria-label="Memory II — The Pinky Moment"
-          className="fixed inset-0 z-40 flex items-center justify-center p-6 bg-black/85 backdrop-blur-md"
+          className="fixed inset-0 z-40 flex items-center justify-center p-6 bg-black/90"
         >
           <div className="relative w-full max-w-xl rounded-2xl bg-zinc-950 border border-amber-500/30 shadow-2xl overflow-hidden">
             <div className="relative h-76 w-full bg-gradient-to-b from-[#161018] via-[#1f131b] to-[#090b10] flex items-center justify-center">
@@ -1414,7 +1414,7 @@ export const Cell04Controller: React.FC<Cell04ControllerProps> = ({
           role="dialog"
           aria-label="Memory III — The Confession"
           onWheel={(e) => e.stopPropagation()}
-          className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md"
+          className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/90"
         >
           <div
             className={`relative w-full ${

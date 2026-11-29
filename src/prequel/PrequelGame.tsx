@@ -136,10 +136,11 @@ export const PrequelGame: React.FC<PrequelGameProps> = ({
     scene.fog = new THREE.FogExp2(0x090c14, 0.019);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmremGenerator.fromScene(
+    const envTexture = pmremGenerator.fromScene(
       new RoomEnvironment(),
       0.04,
     ).texture;
+    scene.environment = envTexture;
     pmremGenerator.dispose();
 
     const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 160);
@@ -852,7 +853,7 @@ export const PrequelGame: React.FC<PrequelGameProps> = ({
           targetSpeed = 0;
           desiredAnim = 'STOP';
           if (stTime >= 1.35) {
-            setActiveChapter('CELL_04');
+            setActiveChapter('CHAPTER_2');
           }
           break;
         }
@@ -1141,6 +1142,7 @@ export const PrequelGame: React.FC<PrequelGameProps> = ({
       harsha.dispose();
       kidnapper.dispose();
       street.dispose();
+      envTexture.dispose();
       renderer.dispose();
     };
   }, [activeChapter]);

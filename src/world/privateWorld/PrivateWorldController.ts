@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PlayerAvatarBundle } from '../PlayerCharacter';
 import { CircleCollider } from '../VegetationSystem';
-import { dampAlpha, dampValue } from '../terrainMath';
+import { dampAlpha, dampValue, smoothstep01 } from '../terrainMath';
 import {
   PRIVATE_WORLD_ANCHORS,
   PROPOSAL_GARDEN_CENTER,
@@ -48,6 +48,9 @@ export interface PrivateWorldTelemetry {
   discoveredLettersMask?: number;
   proposalState?: ProposalSequenceState;
   routeDistances?: Record<TrailDestinationId, number>;
+  introActive?: boolean;
+  introProgress?: number;
+  introStageLabel?: string;
 }
 
 export interface PrivateWorldControllerCallbacks {
@@ -73,7 +76,10 @@ export interface PrivateWorldControllerCallbacks {
 export interface PrivateWorldControllerBundle {
   setActive: (active: boolean) => void;
   isActive: () => boolean;
-  resetToArrivalShore: () => void;
+  resetToArrivalShore: (playIntro?: boolean) => void;
+  startIntroCinematic: () => void;
+  skipIntroCinematic: () => void;
+  isIntroActive: () => boolean;
   teleportTo: (
     x: number,
     z: number,
@@ -103,6 +109,15 @@ const _moveDir = new THREE.Vector3();
 const _desiredCamPos = new THREE.Vector3();
 const _desiredLookAt = new THREE.Vector3();
 const _currentLookAt = new THREE.Vector3();
+const _introCamStart = new THREE.Vector3();
+const _introCamMid = new THREE.Vector3();
+const _introCamEnd = new THREE.Vector3();
+const _introLookStart = new THREE.Vector3();
+const _introLookMid = new THREE.Vector3();
+const _introLookEnd = new THREE.Vector3();
+
+const INTRO_TOTAL_DURATION = 5.8;
+const INTRO_WALK_DURATION = 3.5;
 
 function wrapAnglePi(a: number): number {
   let r = (a + Math.PI) % (2.0 * Math.PI);
@@ -127,6 +142,10 @@ export function createPrivateWorldController(
   let active = false;
   let topDownView = false;
   let cameraViewPreset: PrivateCameraViewPreset = 'STANDARD';
+
+  // Cinematic Entry Intro State
+  let introActive = false;
+  let introElapsed = 0;
 
   const arrivalAnchor = PRIVATE_WORLD_ANCHORS.ARRIVAL_SHORE;
   const playerPos = new THREE.Vector3(
@@ -254,6 +273,67 @@ export function createPrivateWorldController(
     },
   });
 
+  function finishIntroToArrivalPose() {
+    introActive = false;
+    introElapsed = INTRO_TOTAL_DURATION;
+    const groundY = getPrivatePlayerGroundHeight(
+      arrivalAnchor.x,
+      arrivalAnchor.z,
+    );
+    playerPos.set(arrivalAnchor.x, groundY, arrivalAnchor.z);
+    playerVel.set(0, 0, 0);
+    facingYaw = arrivalAnchor.defaultFacingYaw;
+    cameraYaw = arrivalAnchor.defaultFacingYaw;
+    cameraPitch = -0.14;
+    cameraDistance = 5.6;
+    cameraViewPreset = 'STANDARD';
+    topDownView = false;
+
+    avatar.group.visible = true;
+    avatar.setFirstPersonVisibility(false);
+    avatar.setActivityPose('none');
+    avatar.resetNeutralPose?.();
+    avatar.group.position.copy(playerPos);
+    avatar.group.rotation.set(0, facingYaw, 0);
+    avatar.updateAnimation(0.016, 0, false, 0, false, false, 0, 0, false);
+
+    interactionSystem.updateProximity(playerPos.x, playerPos.z, playerPos.y);
+    snapCameraBehindPlayer();
+  }
+
+  function startIntroCinematic() {
+    interactionSystem.cancelActiveMode();
+    topDownView = false;
+    cameraViewPreset = 'STANDARD';
+    cameraDistance = 5.6;
+    cameraYaw = arrivalAnchor.defaultFacingYaw;
+    cameraPitch = -0.14;
+    facingYaw = arrivalAnchor.defaultFacingYaw;
+    introActive = true;
+    introElapsed = 0;
+
+    // Start Harsha at the western threshold steps just inside the Special Gate portal
+    const startX = -10.35;
+    const startZ = 0.0;
+    const startY = getPrivatePlayerGroundHeight(startX, startZ);
+    playerPos.set(startX, startY, startZ);
+    playerVel.set(0, 0, 0);
+
+    avatar.group.visible = true;
+    avatar.setFirstPersonVisibility(false);
+    avatar.setActivityPose('none');
+    avatar.resetNeutralPose?.();
+    avatar.group.position.copy(playerPos);
+    avatar.group.rotation.set(0, facingYaw, 0);
+
+    // Initialize wide sweeping intro camera behind the western portal arch gazing toward MANDU & the Proposal Peninsula
+    _introCamStart.set(-14.6, 6.25, -4.4);
+    _introLookStart.set(16.0, 12.8, 4.2);
+    camera.position.copy(_introCamStart);
+    _currentLookAt.copy(_introLookStart);
+    camera.lookAt(_currentLookAt);
+  }
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (!active) return;
     if (
@@ -261,6 +341,35 @@ export function createPrivateWorldController(
       e.target instanceof HTMLTextAreaElement
     ) {
       return;
+    }
+
+    if (introActive) {
+      if (
+        e.code === 'Escape' ||
+        e.code === 'Space' ||
+        e.code === 'Enter' ||
+        e.code === 'NumpadEnter'
+      ) {
+        e.preventDefault();
+        finishIntroToArrivalPose();
+        return;
+      }
+      // Allow movement keys to skip the remaining camera sweep once Harsha has stepped through the threshold (> 1.1s)
+      if (
+        introElapsed > 1.1 &&
+        (e.code === 'KeyW' ||
+          e.code === 'KeyA' ||
+          e.code === 'KeyS' ||
+          e.code === 'KeyD' ||
+          e.code === 'ArrowUp' ||
+          e.code === 'ArrowDown' ||
+          e.code === 'ArrowLeft' ||
+          e.code === 'ArrowRight')
+      ) {
+        finishIntroToArrivalPose();
+        keys[e.code] = true;
+        return;
+      }
     }
 
     if (e.code === 'Escape') {
@@ -294,6 +403,9 @@ export function createPrivateWorldController(
     }
 
     if (e.code === 'KeyE') {
+      if (introActive) {
+        finishIntroToArrivalPose();
+      }
       if (interactionSystem.handleKeyE(playerPos.x, playerPos.z, playerPos.y)) {
         e.preventDefault();
         return;
@@ -333,7 +445,7 @@ export function createPrivateWorldController(
   };
 
   const onMouseMove = (e: MouseEvent) => {
-    if (!active || topDownView) return;
+    if (!active || topDownView || introActive) return;
     const isLocked = document.pointerLockElement === domElement;
     const mode = interactionSystem.getMode();
 
@@ -381,6 +493,9 @@ export function createPrivateWorldController(
   };
 
   function applyCameraZoom(deltaDist: number) {
+    if (introActive) {
+      finishIntroToArrivalPose();
+    }
     if (topDownView) {
       topDownView = false;
     }
@@ -399,7 +514,7 @@ export function createPrivateWorldController(
   }
 
   const onWheel = (e: WheelEvent) => {
-    if (!active) return;
+    if (!active || introActive) return;
     const mode = interactionSystem.getMode();
     if (mode === 'TELESCOPE') {
       interactionSystem.adjustTelescopeLook(
@@ -508,6 +623,7 @@ export function createPrivateWorldController(
     z: number,
     facingYawRadians = Math.PI / 2,
   ) {
+    introActive = false;
     interactionSystem.cancelActiveMode();
     const groundY = getPrivatePlayerGroundHeight(x, z);
     playerPos.set(x, groundY, z);
@@ -531,6 +647,7 @@ export function createPrivateWorldController(
     setActive(nextActive: boolean) {
       active = nextActive;
       if (!nextActive) {
+        introActive = false;
         interactionSystem.cancelActiveMode();
         if (Math.abs(camera.fov - 60) > 0.05) {
           camera.fov = 60;
@@ -547,17 +664,34 @@ export function createPrivateWorldController(
       return active;
     },
 
-    resetToArrivalShore() {
-      teleportTo(
-        arrivalAnchor.x,
-        arrivalAnchor.z,
-        arrivalAnchor.defaultFacingYaw,
-      );
+    resetToArrivalShore(playIntro = true) {
+      if (playIntro) {
+        startIntroCinematic();
+      } else {
+        teleportTo(
+          arrivalAnchor.x,
+          arrivalAnchor.z,
+          arrivalAnchor.defaultFacingYaw,
+        );
+      }
+    },
+
+    startIntroCinematic,
+
+    skipIntroCinematic() {
+      if (introActive) {
+        finishIntroToArrivalPose();
+      }
+    },
+
+    isIntroActive() {
+      return introActive;
     },
 
     teleportTo,
 
     setTopDownView(topDown: boolean) {
+      introActive = false;
       if (topDown) {
         interactionSystem.cancelActiveMode();
         cameraViewPreset = 'BIRDS_EYE';
@@ -579,6 +713,7 @@ export function createPrivateWorldController(
 
     setCameraViewPreset(preset: PrivateCameraViewPreset) {
       if (!active) return;
+      introActive = false;
       topDownView = false;
       cameraViewPreset = preset;
       if (preset === 'PHOTO_CLOSEUP') {
@@ -617,6 +752,9 @@ export function createPrivateWorldController(
 
     triggerPrimaryInteraction() {
       if (!active) return;
+      if (introActive) {
+        finishIntroToArrivalPose();
+      }
       interactionSystem.handleKeyE(playerPos.x, playerPos.z, playerPos.y);
     },
 
@@ -646,6 +784,114 @@ export function createPrivateWorldController(
 
       const propState = interactionSystem.updateProposalSequence(delta);
       callbacks.onProposalStateChange?.(propState);
+
+      // 0. 2-Stage 3D Cinematic Intro Sweep & Avatar Walk-In when entering the Private World
+      if (introActive) {
+        introElapsed += delta;
+        if (introElapsed >= INTRO_TOTAL_DURATION) {
+          finishIntroToArrivalPose();
+          return;
+        }
+
+        const totalU = THREE.MathUtils.clamp(
+          introElapsed / INTRO_TOTAL_DURATION,
+          0,
+          1,
+        );
+
+        // Avatar walks smoothly from western threshold steps (-10.35, 0) up onto the Stargazing Deck (-6.2, 0)
+        const walkU = THREE.MathUtils.clamp(
+          introElapsed / INTRO_WALK_DURATION,
+          0,
+          1,
+        );
+        const easedWalk = smoothstep01(walkU);
+        const startX = -10.35;
+        const targetX = arrivalAnchor.x; // -6.2
+        const prevX = playerPos.x;
+        playerPos.x = THREE.MathUtils.lerp(startX, targetX, easedWalk);
+        playerPos.z = 0.0;
+        playerPos.y = getPrivatePlayerGroundHeight(playerPos.x, playerPos.z);
+
+        const instWalkSpeed =
+          walkU < 0.98
+            ? Math.max(0.85, Math.abs(playerPos.x - prevX) / Math.max(0.001, delta))
+            : 0;
+        playerVel.set(instWalkSpeed, 0, 0);
+        facingYaw = arrivalAnchor.defaultFacingYaw;
+
+        avatar.group.visible = true;
+        avatar.setFirstPersonVisibility(false);
+        avatar.group.position.copy(playerPos);
+        avatar.group.rotation.set(0, facingYaw, 0);
+        avatar.updateAnimation(
+          delta,
+          instWalkSpeed,
+          false,
+          elapsedTime,
+          false,
+          false,
+          0,
+          0,
+          false,
+        );
+
+        interactionSystem.updateProximity(
+          playerPos.x,
+          playerPos.z,
+          playerPos.y,
+        );
+
+        // Compute the exact final third-person gameplay camera pose behind Harsha at (-6.2, 3.48, 0.0)
+        const finalGroundY = getPrivatePlayerGroundHeight(
+          arrivalAnchor.x,
+          arrivalAnchor.z,
+        );
+        const finalHorizDist = Math.cos(-0.14) * 5.6;
+        const finalVertOffset = Math.sin(-0.14) * 5.6 + 1.55;
+        const finalCamX =
+          arrivalAnchor.x -
+          Math.sin(arrivalAnchor.defaultFacingYaw) * finalHorizDist;
+        const finalCamZ =
+          arrivalAnchor.z -
+          Math.cos(arrivalAnchor.defaultFacingYaw) * finalHorizDist;
+        const finalCamY = Math.max(
+          finalGroundY + finalVertOffset,
+          getPrivateTerrainHeight(finalCamX, finalCamZ) + 0.65,
+        );
+        _introCamEnd.set(finalCamX, finalCamY, finalCamZ);
+        _introLookEnd.set(
+          arrivalAnchor.x,
+          finalGroundY + 1.38,
+          arrivalAnchor.z,
+        );
+
+        // Stage 1 (0..0.48): Wide threshold glide revealing MANDU sky, telescope deck & lantern peninsula
+        // Stage 2 (0.48..1.0): Sweeping arc around the Stargazing Deck settling seamlessly behind Harsha
+        _introCamStart.set(-14.6, 6.25, -4.4);
+        _introCamMid.set(-9.2, 5.35, -5.2);
+        _introLookStart.set(16.0, 12.8, 4.2);
+        _introLookMid.set(4.5, 6.2, 3.2);
+
+        if (totalU < 0.48) {
+          const s1 = smoothstep01(totalU / 0.48);
+          _desiredCamPos.lerpVectors(_introCamStart, _introCamMid, s1);
+          _desiredLookAt.lerpVectors(_introLookStart, _introLookMid, s1);
+        } else {
+          const s2 = smoothstep01((totalU - 0.48) / 0.52);
+          _desiredCamPos.lerpVectors(_introCamMid, _introCamEnd, s2);
+          _desiredLookAt.lerpVectors(_introLookMid, _introLookEnd, s2);
+        }
+
+        if (Math.abs(camera.fov - 60.0) > 0.05) {
+          camera.fov = 60.0;
+          camera.updateProjectionMatrix();
+        }
+        camera.position.copy(_desiredCamPos);
+        _currentLookAt.copy(_desiredLookAt);
+        camera.lookAt(_currentLookAt);
+        return;
+      }
 
       const mode = interactionSystem.getMode();
 
@@ -926,6 +1172,14 @@ export function createPrivateWorldController(
       const reg = getPrivateRegionAtPosition(playerPos.x, playerPos.z);
       const speed = Math.hypot(playerVel.x, playerVel.z);
       const mode = interactionSystem.getMode();
+      const introProg = introActive
+        ? THREE.MathUtils.clamp(introElapsed / INTRO_TOTAL_DURATION, 0, 1)
+        : 1;
+      const introStageLabel = !introActive
+        ? ''
+        : introProg < 0.48
+          ? 'Stage 1 · Crossing the Special Gate Threshold'
+          : 'Stage 2 · The Stargazing Sanctuary & Proposal Peninsula';
 
       return {
         x: playerPos.x,
@@ -941,13 +1195,18 @@ export function createPrivateWorldController(
         cameraViewPreset,
         cameraZoomDistance: cameraDistance,
         debugOverlayEnabled: false,
-        activeInteractionPrompt: interactionSystem.getNearestPrompt(),
+        activeInteractionPrompt: introActive
+          ? null
+          : interactionSystem.getNearestPrompt(),
         interactionMode: mode,
         telescopeView:
           mode === 'TELESCOPE' ? interactionSystem.getTelescopeState() : null,
         connectedSkyNodesCount: interactionSystem.getConnectedSkyNodesCount(),
         discoveredLettersMask: interactionSystem.getDiscoveredLettersMask(),
         proposalState: interactionSystem.getProposalState(),
+        introActive,
+        introProgress: introProg,
+        introStageLabel,
       };
     },
 
@@ -961,3 +1220,4 @@ export function createPrivateWorldController(
     },
   };
 }
+

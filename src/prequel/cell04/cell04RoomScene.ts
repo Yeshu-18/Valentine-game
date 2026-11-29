@@ -96,10 +96,11 @@ export function initRoomScene(
   scene.fog = new THREE.FogExp2(0x0b0c10, 0.11);
 
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmremGenerator.fromScene(
+  const envTexture = pmremGenerator.fromScene(
     new RoomEnvironment(),
     0.04,
   ).texture;
+  scene.environment = envTexture;
   pmremGenerator.dispose();
 
   // 2. First-Person Camera Setup (Player wakes up from the bed pillow and rises to stand beside the bed)
@@ -997,6 +998,20 @@ export function initRoomScene(
       renderer.domElement.removeEventListener('mousedown', onMouseDown);
       renderer.domElement.removeEventListener('click', onCanvasClick);
       registry.clear();
+      scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry) {
+          mesh.geometry.dispose();
+        }
+        if (mesh.material) {
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach((m) => m.dispose());
+          } else {
+            mesh.material.dispose();
+          }
+        }
+      });
+      envTexture.dispose();
       textures.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

@@ -22,9 +22,15 @@ import {
   MapPin,
   MousePointerClick,
   Sparkles,
+  Volume2,
+  VolumeX,
   Wand2,
   Wind,
 } from 'lucide-react';
+import {
+  AmbientSoundController,
+  resolveRegionAmbientProfile,
+} from './world/AmbientSoundController';
 import { createAtmosphereSystem } from './world/AtmosphereSystem';
 import { createCentralPlaza } from './world/CentralPlaza';
 import { createDistantLandmarks } from './world/DistantLandmarks';
@@ -247,7 +253,10 @@ export default function App() {
   const [prequelJumpSignal, setPrequelJumpSignal] = useState(0);
   const [nearSpecialGate, setNearSpecialGate] = useState(false);
   const nearSpecialGateRef = useRef(false);
-  const [devSwitcherOpen, setDevSwitcherOpen] = useState(true);
+  const [devSwitcherOpen, setDevSwitcherOpen] = useState(false);
+  const devSwitcherOpenRef = useRef(false);
+  const ambientSoundRef = useRef<AmbientSoundController | null>(null);
+  const [ambientMuted, setAmbientMuted] = useState(false);
 
   // Phase 4.1: Private Romantic World Shared-Renderer State & Refs
   const heartIslandGroupRef = useRef<THREE.Group | null>(null);
@@ -362,6 +371,69 @@ export default function App() {
   }, [storyPhase]);
 
   useEffect(() => {
+    devSwitcherOpenRef.current = devSwitcherOpen;
+  }, [devSwitcherOpen]);
+
+  useEffect(() => {
+    const ambientCtrl = new AmbientSoundController();
+    ambientSoundRef.current = ambientCtrl;
+    return () => {
+      ambientCtrl.dispose();
+      ambientSoundRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const ambientCtrl = ambientSoundRef.current;
+    if (!ambientCtrl) return;
+    if (storyPhase === 'PROLOGUE') {
+      ambientCtrl.setRegion(telemetry.regionName, {
+        active: false,
+        isFlying: false,
+        speed: 0,
+      });
+    } else if (storyPhase === 'EPILOGUE') {
+      ambientCtrl.setRegion(privateWorldTelemetry.regionName, {
+        active: true,
+        isFlying: false,
+        speed: privateWorldTelemetry.speed,
+      });
+    } else {
+      ambientCtrl.setRegion(telemetry.regionName, {
+        active: true,
+        isFlying:
+          telemetry.locomotionState === 'flight' ||
+          telemetry.locomotionState === 'mounting',
+        speed: telemetry.speed,
+      });
+    }
+  }, [
+    storyPhase,
+    telemetry.regionName,
+    telemetry.locomotionState,
+    telemetry.speed,
+    privateWorldTelemetry.regionName,
+    privateWorldTelemetry.speed,
+  ]);
+
+  useEffect(() => {
+    const CHEAT_WORDS = ['MANDU', 'HARSHA', 'DEVMODE'] as const;
+    const KONAMI_SEQUENCE = [
+      'ArrowUp',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'ArrowLeft',
+      'ArrowRight',
+      'KeyB',
+      'KeyA',
+    ] as const;
+    let typedBuffer = '';
+    let konamiIndex = 0;
+    let lastKeyTimestamp = 0;
+
     const onGlobalDevKey = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
@@ -369,13 +441,63 @@ export default function App() {
       ) {
         return;
       }
+
+      const now = performance.now();
+      if (now - lastKeyTimestamp > 3500) {
+        typedBuffer = '';
+        konamiIndex = 0;
+      }
+      lastKeyTimestamp = now;
+
+      // Check Konami code sequence
+      if (e.code === KONAMI_SEQUENCE[konamiIndex]) {
+        konamiIndex += 1;
+        if (konamiIndex === KONAMI_SEQUENCE.length) {
+          konamiIndex = 0;
+          typedBuffer = '';
+          setDevSwitcherOpen((prev) => !prev);
+          return;
+        }
+      } else {
+        konamiIndex = e.code === KONAMI_SEQUENCE[0] ? 1 : 0;
+      }
+
+      // Check letter cheat codes: MANDU, HARSHA, DEVMODE
+      if (
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        e.key &&
+        e.key.length === 1 &&
+        /[a-zA-Z]/.test(e.key)
+      ) {
+        typedBuffer = (typedBuffer + e.key.toUpperCase()).slice(-16);
+        if (CHEAT_WORDS.some((word) => typedBuffer.endsWith(word))) {
+          typedBuffer = '';
+          konamiIndex = 0;
+          setDevSwitcherOpen((prev) => !prev);
+          return;
+        }
+      }
+
+      // Dev hotkeys only active once Dev Mode is open
+      if (!devSwitcherOpenRef.current) {
+        return;
+      }
+
       if (e.code === 'F9') {
         e.preventDefault();
-        setDevSwitcherOpen((prev) => !prev);
+        setDevSwitcherOpen(false);
       } else if (e.altKey && e.code === 'Digit1') {
         e.preventDefault();
         hasTriggeredFromPrequelRef.current = false;
         setPrequelTargetChapter('CHAPTER_1');
+        setPrequelJumpSignal((s) => s + 1);
+        setStoryPhase('PROLOGUE');
+      } else if (e.altKey && e.code === 'Digit5') {
+        e.preventDefault();
+        hasTriggeredFromPrequelRef.current = false;
+        setPrequelTargetChapter('CHAPTER_2');
         setPrequelJumpSignal((s) => s + 1);
         setStoryPhase('PROLOGUE');
       } else if (e.altKey && e.code === 'Digit4') {
@@ -434,16 +556,18 @@ export default function App() {
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
+    const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.75);
+
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.95;
-    renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.25),
-    );
+    // Keep renderer at NoToneMapping so RenderPass & UnrealBloomPass operate in linear HDR space,
+    // and GoldenHourGradeShader performs a single ACESFilmic tone-map + color grade + sRGB pass.
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    renderer.setPixelRatio(dpr);
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -456,6 +580,8 @@ export default function App() {
     const camera = new THREE.PerspectiveCamera(60, width / height, 0.08, 1100);
 
     const composer = new EffectComposer(renderer);
+    composer.setPixelRatio(dpr);
+    composer.setSize(width, height);
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
 
@@ -759,9 +885,12 @@ export default function App() {
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
+      const nextDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.75);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(nextDpr);
       renderer.setSize(w, h);
+      composer.setPixelRatio(nextDpr);
       composer.setSize(w, h);
       bloomPass.resolution.set(
         Math.max(1, Math.floor(w * 0.5)),
@@ -774,7 +903,6 @@ export default function App() {
         return;
       }
       if (
-        e.defaultPrevented ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement
       ) {
@@ -788,13 +916,26 @@ export default function App() {
       if (revealDirector.isActive()) {
         return;
       }
-      if (e.code === 'KeyE' && nearSpecialGateRef.current) {
-        e.preventDefault();
-        setStoryPhase('EPILOGUE');
+      if ((e.code === 'KeyE' || e.code === 'Enter') && !e.repeat) {
+        const livePos = playerController.getPosition();
+        const atSpecialGate =
+          nearSpecialGateRef.current || isNearSpecialGate(livePos.x, livePos.z);
+        if (atSpecialGate) {
+          e.preventDefault();
+          nearSpecialGateRef.current = true;
+          setNearSpecialGate(true);
+          setStoryPhase('EPILOGUE');
+          return;
+        }
+      }
+      if (e.defaultPrevented) {
         return;
       }
       if (e.code === 'KeyH') {
         setHudCollapsed((prev) => !prev);
+      } else if (e.code === 'KeyM') {
+        const nextMuted = ambientSoundRef.current?.toggleMuted() ?? false;
+        setAmbientMuted(nextMuted);
       } else if (
         e.code === 'KeyU' &&
         controllerRef.current
@@ -884,6 +1025,9 @@ export default function App() {
             ps?.hasCompletedOnce ? 1 : 0,
             Math.round((ps?.constellationRevealProgress ?? 0) * 20),
             Math.round((ps?.celebrationProgress ?? 0) * 10),
+            nextPriv.introActive ? 1 : 0,
+            Math.round((nextPriv.introProgress ?? 1) * 25),
+            nextPriv.introStageLabel ?? '',
           ].join('|');
 
           if (privSig !== lastPrivateDiscreteSig) {
@@ -1015,6 +1159,14 @@ export default function App() {
         if (hudMotionRef.current) {
           hudMotionRef.current.textContent = fast.statusLabel;
         }
+        ambientSoundRef.current?.setRegion(
+          playerController.getTelemetry().regionName,
+          {
+            active: true,
+            isFlying: fast.isFlyingOrMounting,
+            speed: fast.speed,
+          },
+        );
       }
 
       const curDial = playerController.getCurrentDialogue();
@@ -1138,6 +1290,9 @@ export default function App() {
     const ctrl = controllerRef.current;
     if (!ctrl) return;
     ctrl.teleportTo(x, z, yawRadians);
+    const atGate = isNearSpecialGate(x, z);
+    nearSpecialGateRef.current = atGate;
+    setNearSpecialGate(atGate);
     setTelemetry(ctrl.getTelemetry());
   };
 
@@ -1226,6 +1381,30 @@ export default function App() {
                 </span>
               </>
             )}
+          </div>
+          <div className="mt-1 flex items-center gap-2 text-[11px] text-emerald-200/90">
+            <button
+              type="button"
+              onClick={() => {
+                const nextMuted =
+                  ambientSoundRef.current?.toggleMuted() ?? false;
+                setAmbientMuted(nextMuted);
+              }}
+              title="Toggle Region Background Ambient Birds & Wind (M)"
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-emerald-200 transition-colors cursor-pointer"
+            >
+              {ambientMuted ? (
+                <VolumeX className="w-3 h-3 text-slate-400 shrink-0" />
+              ) : (
+                <Volume2 className="w-3 h-3 text-emerald-300 shrink-0" />
+              )}
+              <span>
+                {ambientMuted
+                  ? 'Ambient Muted'
+                  : resolveRegionAmbientProfile(telemetry.regionName)
+                      .soundscapeLabel}
+              </span>
+            </button>
           </div>
         </div>
       )}
@@ -1467,7 +1646,7 @@ export default function App() {
 
       {/* Minimal Aurora Lake Vista Stone Interaction Prompt: [E] Enter */}
       {telemetry.auroraPrompt && (
-        <div className="pointer-events-auto absolute bottom-32 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 bg-slate-950/92 border border-cyan-300/45 rounded-xl px-4 py-2.5 text-white shadow-xl backdrop-blur-sm">
+        <div className="pointer-events-auto absolute bottom-32 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 bg-slate-950/92 border border-cyan-300/45 rounded-xl px-4 py-2.5 text-white shadow-xl">
           <Sparkles className="w-4 h-4 text-cyan-300 shrink-0" />
           <div className="flex flex-col">
             <span className="text-xs font-semibold text-cyan-200">
@@ -1527,7 +1706,7 @@ export default function App() {
       {/* Romantic Midway / Carnival Active Attraction & Prize Reveal Card (Lower-Left Safe Area) */}
       {telemetry.carnivalOverlay && (
         <div className="pointer-events-auto absolute bottom-7 left-7 z-30 w-[340px] max-w-[calc(100vw-3.5rem)]">
-          <div className="flex flex-col gap-2 bg-slate-950/85 backdrop-blur-md border border-rose-300/35 rounded-xl p-3.5 shadow-2xl">
+          <div className="flex flex-col gap-2 bg-slate-950/92 border border-rose-300/35 rounded-xl p-3.5 shadow-2xl">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wider uppercase text-amber-300">
               <Sparkles className="w-3 h-3 shrink-0" />
               <span>{telemetry.carnivalOverlay.subtitle}</span>
@@ -1648,7 +1827,7 @@ export default function App() {
       {/* Grand Entrance Hall Fountain Hologram & Starlight Orchid Floating Caption */}
       {telemetry.castleFountainCaption && !telemetry.carnivalOverlay && (
         <div className="pointer-events-none absolute top-16 left-1/2 -translate-x-1/2 z-30 w-full max-w-lg px-4">
-          <div className="flex flex-col items-center gap-1.5 bg-slate-950/88 backdrop-blur-md border border-pink-300/50 rounded-2xl px-6 py-3.5 text-center shadow-[0_0_28px_rgba(244,114,182,0.32)]">
+          <div className="flex flex-col items-center gap-1.5 bg-slate-950/92 border border-pink-300/50 rounded-2xl px-6 py-3.5 text-center shadow-[0_0_28px_rgba(244,114,182,0.32)]">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-widest uppercase text-amber-300">
               <Sparkles className="w-3.5 h-3.5 text-pink-300" />
               <span>
@@ -1670,7 +1849,7 @@ export default function App() {
       {telemetry.legoWorkshopState?.mode === 'lego_build' &&
         telemetry.legoWorkshopState.isChoosingBlueprint &&
         !telemetry.carnivalOverlay && (
-          <div className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4">
+          <div className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-4">
             <div className="w-full max-w-2xl rounded-2xl bg-slate-950/95 border border-pink-300/50 p-6 text-white shadow-[0_0_40px_rgba(244,114,182,0.35)]">
               <div className="flex items-center justify-between border-b border-pink-300/25 pb-3 mb-4">
                 <div>
@@ -2684,6 +2863,18 @@ export default function App() {
             ctrl.exitInteractionMode();
             setPrivateWorldTelemetry(ctrl.getTelemetry());
           }}
+          onSkipIntro={() => {
+            const ctrl = privateWorldControllerRef.current;
+            if (!ctrl) return;
+            ctrl.skipIntroCinematic();
+            setPrivateWorldTelemetry(ctrl.getTelemetry());
+          }}
+          onReplayIntro={() => {
+            const ctrl = privateWorldControllerRef.current;
+            if (!ctrl) return;
+            ctrl.startIntroCinematic();
+            setPrivateWorldTelemetry(ctrl.getTelemetry());
+          }}
           onReturnToDreamWorld={() => {
             setStoryPhase('DREAM_WORLD');
             handleTeleport(0, -104.5, 0);
@@ -2697,9 +2888,9 @@ export default function App() {
         />
       )}
 
-      {/* Global Persistent Dev Mode Bar: Instant Switch Between Prequel, Cell 04, Dream World, Reveal Replay & Sequel */}
-      <div className="pointer-events-auto fixed top-3 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-1.5">
-        {devSwitcherOpen ? (
+      {/* Global Dev Mode Bar: Hidden until unlocked via cheat code (MANDU, HARSHA, or DEVMODE) */}
+      {devSwitcherOpen && (
+        <div className="pointer-events-auto fixed top-3 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-1.5">
           <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-950/95 border border-white/15 shadow-2xl text-xs">
             <span className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-400 select-none">
               Dev Mode
@@ -2715,12 +2906,30 @@ export default function App() {
               title="Switch to Prequel Chapter 1 (Alt+1)"
               className={`px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 storyPhase === 'PROLOGUE' &&
-                prequelTargetChapter !== 'CELL_04'
+                prequelTargetChapter === 'CHAPTER_1'
                   ? 'bg-amber-400 text-slate-950 font-semibold shadow-sm'
                   : 'text-slate-300 hover:text-white hover:bg-white/5'
               }`}
             >
               1 · Prequel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                hasTriggeredFromPrequelRef.current = false;
+                setPrequelTargetChapter('CHAPTER_2');
+                setPrequelJumpSignal((s) => s + 1);
+                setStoryPhase('PROLOGUE');
+              }}
+              title="Jump directly to Chapter 2: The Unknown Journey (Alt+5)"
+              className={`px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                storyPhase === 'PROLOGUE' &&
+                prequelTargetChapter === 'CHAPTER_2'
+                  ? 'bg-amber-400 text-slate-950 font-semibold shadow-sm'
+                  : 'text-sky-300 hover:text-white hover:bg-sky-500/20 border border-sky-400/25'
+              }`}
+            >
+              Ch 2 · Journey
             </button>
             <button
               type="button"
@@ -2793,23 +3002,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDevSwitcherOpen(false)}
-              title="Minimize Dev Switcher (F9)"
+              title="Hide Dev Mode (re-type MANDU or DEVMODE to open)"
               className="ml-0.5 px-2 py-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
             >
               ✕
             </button>
           </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setDevSwitcherOpen(true)}
-            title="Open Dev Mode Switcher (F9)"
-            className="px-2.5 py-1 rounded-lg bg-slate-950/90 hover:bg-slate-900 border border-white/15 text-[11px] font-mono text-slate-300 hover:text-white shadow-lg transition cursor-pointer"
-          >
-            Dev Mode [F9]
-          </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
