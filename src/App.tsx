@@ -45,6 +45,11 @@ import {
   createPlayerController,
 } from './world/PlayerController';
 import { createVegetationSystem } from './world/VegetationSystem';
+import {
+  CritterChaseHudState,
+  CuteAnimalNpcSystemBundle,
+  createCuteAnimalNpcSystem,
+} from './world/CuteAnimalNpcSystem';
 import { createWizardingSchoolSystem } from './world/WizardingSchool';
 import { createAncientForestSystem } from './world/forest/AncientForest';
 import { createEnchantedGardenSystem } from './world/forest/EnchantedGarden';
@@ -257,6 +262,14 @@ export default function App() {
   const devSwitcherOpenRef = useRef(false);
   const ambientSoundRef = useRef<AmbientSoundController | null>(null);
   const [ambientMuted, setAmbientMuted] = useState(false);
+  const cuteAnimalsRef = useRef<CuteAnimalNpcSystemBundle | null>(null);
+  const [critterChaseHud, setCritterChaseHud] = useState<CritterChaseHudState>({
+    activePrompt: null,
+    recentCatchBanner: null,
+    squirrelsCaught: 0,
+    ratsCaught: 0,
+    totalCaught: 0,
+  });
 
   // Phase 4.1: Private Romantic World Shared-Renderer State & Refs
   const heartIslandGroupRef = useRef<THREE.Group | null>(null);
@@ -656,6 +669,10 @@ export default function App() {
     const heartlinePrecinct = createHeartlinePrecinct();
     heartIslandWorldGroup.add(heartlinePrecinct.group);
 
+    const cuteAnimals = createCuteAnimalNpcSystem();
+    heartIslandWorldGroup.add(cuteAnimals.group);
+    cuteAnimalsRef.current = cuteAnimals;
+
     // 3A. Build Independent Private Romantic World Terrain & Location Blockout
     const privateWorldScene = createPrivateWorldScene(renderer);
     scene.add(privateWorldScene.group);
@@ -927,6 +944,16 @@ export default function App() {
           setStoryPhase('EPILOGUE');
           return;
         }
+        if (
+          cuteAnimals.tryCatchNearbyCritter(
+            livePos,
+            ambientSoundRef.current?.isMuted() ?? false,
+          )
+        ) {
+          e.preventDefault();
+          setCritterChaseHud({ ...cuteAnimals.getChaseHudState() });
+          return;
+        }
       }
       if (e.defaultPrevented) {
         return;
@@ -958,6 +985,7 @@ export default function App() {
     let visibilityCullTimer = 0.15;
     let idleFrameParity = 0;
     let lastPrivateDiscreteSig = '';
+    let lastCritterChaseSig = '';
 
     const gardenCenterW = castleLocalToWorld(25.0, 24.0);
     const forestCenterW = castleLocalToWorld(64.0, 12.0);
@@ -1065,6 +1093,12 @@ export default function App() {
         centralPlaza.update(elapsed);
         distantLandmarks.update(elapsed);
         vegetation.update(elapsed);
+        cuteAnimals.update(
+          delta,
+          elapsed,
+          playerPos,
+          ambientSoundRef.current?.isMuted() ?? false,
+        );
         islandTerrain.update(elapsed);
 
         revealDirector.update(delta, elapsed);
@@ -1129,6 +1163,12 @@ export default function App() {
         }
         distantLandmarks.update(elapsed);
         vegetation.update(elapsed);
+        cuteAnimals.update(
+          delta,
+          elapsed,
+          playerPos,
+          ambientSoundRef.current?.isMuted() ?? false,
+        );
         islandTerrain.update(elapsed);
         atmosphere.update(playerPos, delta, elapsed);
         composer.render();
@@ -1167,6 +1207,21 @@ export default function App() {
             speed: fast.speed,
           },
         );
+
+        const nextChase = cuteAnimals.getChaseHudState();
+        const chaseSig = [
+          nextChase.activePrompt?.id ?? '',
+          nextChase.activePrompt?.canCatchNow ? 1 : 0,
+          nextChase.activePrompt
+            ? Math.round(nextChase.activePrompt.distanceMeters * 2)
+            : -1,
+          nextChase.recentCatchBanner?.id ?? '',
+          nextChase.totalCaught,
+        ].join('|');
+        if (chaseSig !== lastCritterChaseSig) {
+          lastCritterChaseSig = chaseSig;
+          setCritterChaseHud({ ...nextChase });
+        }
       }
 
       const curDial = playerController.getCurrentDialogue();
@@ -1222,6 +1277,8 @@ export default function App() {
       centralPlaza.dispose();
       distantLandmarks.dispose();
       vegetation.dispose();
+      cuteAnimals.dispose();
+      cuteAnimalsRef.current = null;
       islandTerrain.dispose();
       atmosphere.dispose();
       composer.dispose();
@@ -1317,97 +1374,76 @@ export default function App() {
         aria-label="Heart Island 3D Viewport"
       />
 
-      {/* Top-Left Minimal Region Discovery & Flight Telemetry Banner */}
+      {/* Top-Left Minimal Location Name Box */}
       {storyPhase === 'DREAM_WORLD' &&
         !isInMysteryCinematic &&
         !revealUiState.active && (
-        <div className="pointer-events-none absolute top-5 left-6 z-10 flex flex-col gap-0.5 bg-slate-950/85 border border-white/10 rounded-xl px-4 py-3 text-white shadow-lg">
-          <div className="flex items-center gap-2 text-xs font-medium text-amber-200/90">
-            <Compass className="w-3.5 h-3.5 shrink-0" />
-            <span>Valentine’s Dream World</span>
-            <span aria-hidden="true">·</span>
-            <span>{telemetry.regionSubtitle}</span>
-          </div>
-          <h1 className="font-display text-lg font-semibold tracking-tight text-white">
+        <div className="pointer-events-none absolute top-5 left-6 z-10 bg-slate-950/85 border border-white/10 rounded-xl px-4 py-2 text-white shadow-lg">
+          <h1 className="font-display text-base font-semibold tracking-tight text-white">
             {telemetry.regionName}
           </h1>
-          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-300 font-mono-tabular">
-            <span ref={hudCoordsRef}>
-              X {telemetry.x.toFixed(0)}m / Z {telemetry.z.toFixed(0)}m
-            </span>
-            <span aria-hidden="true">·</span>
-            <span ref={hudElevRef}>Elev +{telemetry.y.toFixed(1)}m</span>
-            {isFlyingOrMounting && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span ref={hudAglRef} className="text-violet-300">
-                  AGL +{telemetry.altitudeAboveGround.toFixed(1)}m
-                </span>
-                <span aria-hidden="true">·</span>
-                <span ref={hudSpeedRef} className="text-amber-300">
-                  {telemetry.speed.toFixed(1)} m/s
-                </span>
-              </>
-            )}
-            <span aria-hidden="true">·</span>
-            <span ref={hudMotionRef}>
-              {telemetry.locomotionState === 'flight'
-                ? telemetry.isBoosting
-                  ? 'Broom Boost (22 m/s)'
-                  : 'Broom Flight'
-                : telemetry.locomotionState === 'mounting'
-                  ? 'Mounting Broom'
-                  : telemetry.isSprinting
-                    ? 'Sprinting'
-                    : telemetry.speed > 0.3
-                      ? 'Walking'
-                      : 'Standing'}
-            </span>
-            {telemetry.hasHarshaKey && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>HARSHA Key</span>
-                </span>
-              </>
-            )}
-            {telemetry.carnivalPrizesCount > 0 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 text-rose-300 font-semibold">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Midway Keepsakes {telemetry.carnivalPrizesCount}/5</span>
-                </span>
-              </>
-            )}
+        </div>
+      )}
+
+      {/* Critter Catch Celebration Banner & Fleeing Squirrel/Rat Chase Prompt */}
+      {storyPhase === 'DREAM_WORLD' &&
+        !isInMysteryCinematic &&
+        !revealUiState.active &&
+        critterChaseHud.recentCatchBanner && (
+          <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1 rounded-2xl bg-slate-950/92 border border-amber-300/45 px-6 py-3 text-center shadow-2xl">
+            <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span>{critterChaseHud.recentCatchBanner.title}</span>
+            </div>
+            <p className="text-xs text-slate-300 font-mono-tabular">
+              {critterChaseHud.recentCatchBanner.subtitle}
+            </p>
           </div>
-          <div className="mt-1 flex items-center gap-2 text-[11px] text-emerald-200/90">
+        )}
+
+      {storyPhase === 'DREAM_WORLD' &&
+        !isInMysteryCinematic &&
+        !revealUiState.active &&
+        !critterChaseHud.recentCatchBanner &&
+        critterChaseHud.activePrompt && (
+          <div className="pointer-events-auto fixed bottom-24 left-1/2 -translate-x-1/2 z-20">
             <button
               type="button"
               onClick={() => {
-                const nextMuted =
-                  ambientSoundRef.current?.toggleMuted() ?? false;
-                setAmbientMuted(nextMuted);
+                const ctrl = controllerRef.current;
+                const animalsSys = cuteAnimalsRef.current;
+                if (!ctrl || !animalsSys) return;
+                if (
+                  animalsSys.tryCatchNearbyCritter(
+                    ctrl.getPosition(),
+                    ambientSoundRef.current?.isMuted() ?? false,
+                  )
+                ) {
+                  setCritterChaseHud({ ...animalsSys.getChaseHudState() });
+                }
               }}
-              title="Toggle Region Background Ambient Birds & Wind (M)"
-              className="pointer-events-auto inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-emerald-200 transition-colors cursor-pointer"
+              className={`flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-xs font-medium shadow-xl border transition-colors cursor-pointer ${
+                critterChaseHud.activePrompt.canCatchNow
+                  ? 'bg-amber-400 text-slate-950 border-amber-200 font-semibold hover:bg-amber-300'
+                  : 'bg-slate-950/90 text-amber-200 border-amber-400/35 hover:bg-slate-900'
+              }`}
             >
-              {ambientMuted ? (
-                <VolumeX className="w-3 h-3 text-slate-400 shrink-0" />
+              <Footprints className="w-4 h-4 shrink-0" />
+              {critterChaseHud.activePrompt.canCatchNow ? (
+                <span>
+                  Press [E] or Click to Catch{' '}
+                  {critterChaseHud.activePrompt.label}!
+                </span>
               ) : (
-                <Volume2 className="w-3 h-3 text-emerald-300 shrink-0" />
+                <span>
+                  {critterChaseHud.activePrompt.label} is running away (
+                  {critterChaseHud.activePrompt.distanceMeters.toFixed(1)}m) —
+                  Chase & press [E] to catch!
+                </span>
               )}
-              <span>
-                {ambientMuted
-                  ? 'Ambient Muted'
-                  : resolveRegionAmbientProfile(telemetry.regionName)
-                      .soundscapeLabel}
-              </span>
             </button>
           </div>
-        </div>
-      )}
+        )}
 
       {/* #9 Mystery Box ("HARSHA" Key) & #10 Castle Gate Unsealing Cinematic Captions */}
       {telemetry.mysteryCaption && (
