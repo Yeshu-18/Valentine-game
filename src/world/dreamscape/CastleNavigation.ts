@@ -17,7 +17,7 @@ export interface CastleFloorDef {
 }
 
 export const CASTLE_FLOOR_DEFS: ReadonlyArray<CastleFloorDef> = [
-  { id: -1, name: 'Basement Vault & Secret Wardrobe', shortName: 'Basement', keyLabel: '0', elevOffset: -4.5 },
+  { id: -1, name: 'Royal Aquarium Exhibit & Secret Vault', shortName: 'Aquarium Exhibit', keyLabel: '0', elevOffset: -4.5 },
   { id: 1, name: 'Grand Entrance Hall & Crystal Fountain', shortName: 'Grand Hall', keyLabel: '1', elevOffset: 0.25 },
   { id: 2, name: 'Mezzanine & Haute Couture Gallery', shortName: 'Fashion Overlook', keyLabel: '2', elevOffset: 5.25 },
   { id: 3, name: 'Heart & Play Wing · Gallery, Ice Palace & Puppy Sanctuary', shortName: 'Heart & Play Wing', keyLabel: '3', elevOffset: 10.25 },
@@ -879,12 +879,12 @@ export class CastleNavigationController {
     this.elevatorDoorsOpenRatio = 1.0;
     this.elevatorState = 'IDLE';
 
-    // Place player at lz = 5.85 (0.8m south of the elevator doors at lz = 6.65),
-    // squarely on the solid Elevator Lobby slab on all 5 floors.
+    // Place player at lz = 5.85 on Floors 1..4 (or lz = 2.4 in the open center of the Royal Aquarium Exhibit on Level -1)
+    const exitLocalZ = targetDef.id === -1 ? 2.4 : 5.85;
     playerPos.set(
       this.originX + this.elevatorShaftLocalX,
       this.elevatorCabinY,
-      this.originZ + 5.85,
+      this.originZ + exitLocalZ,
     );
     this.playChime(659.25, 523.25);
     return true;

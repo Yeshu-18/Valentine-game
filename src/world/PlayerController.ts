@@ -6,6 +6,7 @@ import {
   MysteryCinematicCaption,
   MysteryPromptMode,
 } from './MagicMysteryBox';
+import { EmeraldFoothillsFishingPondBundle } from './EmeraldFoothillsFishingPond';
 import { PlayerAvatarBundle } from './PlayerCharacter';
 import { CircleCollider } from './VegetationSystem';
 import {
@@ -103,7 +104,12 @@ export interface PlayerControllerBundle {
   setCameraMode: (mode: CameraMode) => void;
   toggleCameraMode: () => CameraMode;
   setCameraDistance: (dist: number) => void;
-  teleportTo: (x: number, z: number, yawRadians?: number) => void;
+  teleportTo: (
+    x: number,
+    z: number,
+    yawRadians?: number,
+    targetElevationY?: number,
+  ) => void;
   triggerBroomAction: () => void;
   triggerMysteryAction: () => void;
   triggerSchoolAction: () => void;
@@ -199,7 +205,11 @@ export function createPlayerController(
   dreamCastle?: DreamCastleBundle,
   brickWorkshop?: CastleLegoWorkshopBundle,
   heartline?: HeartlinePrecinctManager,
+  fishingPond?: EmeraldFoothillsFishingPondBundle,
 ): PlayerControllerBundle {
+  if (fishingPond) {
+    fishingPond.setAvatar(avatar);
+  }
   if (brickWorkshop) {
     brickWorkshop.setAvatarBridge({
       setActivityPose: (pose) => avatar.setActivityPose(pose),
@@ -945,7 +955,8 @@ export function createPlayerController(
       dreamCastle.floor1Rooms.getCameraState().active ||
       dreamCastle.floor2Rooms.getCameraState().active ||
       dreamCastle.floor2CreativeWing.getCameraState().active ||
-      dreamCastle.floor3Rooms.getCameraState().active;
+      dreamCastle.floor3Rooms.getCameraState().active ||
+      dreamCastle.aquariumExhibit.getCameraState().active;
     dreamCastle.floor2CreativeWing.capturePlayerPose(
       playerPos,
       currentCamPos,
@@ -961,7 +972,8 @@ export function createPlayerController(
         dreamCastle.floor1Rooms.getCameraState().active ||
         dreamCastle.floor2Rooms.getCameraState().active ||
         dreamCastle.floor2CreativeWing.getCameraState().active ||
-        dreamCastle.floor3Rooms.getCameraState().active;
+        dreamCastle.floor3Rooms.getCameraState().active ||
+        dreamCastle.aquariumExhibit.getCameraState().active;
       if (!wasInElevatorFpv && dreamCastle.nav.isElevatorFpvActive) {
         // Entering Royal Crystal Elevator FPV: face toward the front crystal doors & control panel (-Z / Grand Hall)
         cameraYaw = Math.PI;
@@ -1214,7 +1226,8 @@ export function createPlayerController(
       }
       if (
         dreamCastle &&
-        (dreamCastle.floor3Rooms.handleKeyAction(e.code) ||
+        (dreamCastle.aquariumExhibit.handleKeyAction(e.code, playerPos) ||
+          dreamCastle.floor3Rooms.handleKeyAction(e.code) ||
           dreamCastle.floor2Rooms.handleKeyAction(e.code) ||
           dreamCastle.floor2CreativeWing.handleKeyAction(e.key) ||
           dreamCastle.floor1Rooms.handleKeyAction(e.code))
@@ -1300,6 +1313,13 @@ export function createPlayerController(
         if (dreamCastle?.floor1Rooms.getCameraState().active) {
           e.preventDefault();
           dreamCastle.floor1Rooms.exitActiveCameraMode(playerPos);
+          restoreExplorationControls();
+          onTelemetryChange?.(buildTelemetry());
+          return;
+        }
+        if (dreamCastle?.aquariumExhibit.getCameraState().active) {
+          e.preventDefault();
+          dreamCastle.aquariumExhibit.exitInspectMode();
           restoreExplorationControls();
           onTelemetryChange?.(buildTelemetry());
           return;
@@ -1446,6 +1466,7 @@ export function createPlayerController(
           cameraPitch,
         );
         return (
+          dreamCastle.aquariumExhibit.handleKeyAction(e.code, playerPos) ||
           dreamCastle.floor3Rooms.handleKeyAction(e.code) ||
           dreamCastle.floor2Rooms.handleKeyAction(e.code) ||
           dreamCastle.floor2CreativeWing.handleKeyAction(e.key) ||
@@ -1461,7 +1482,8 @@ export function createPlayerController(
         dreamCastle.floor1Rooms.getCameraState().active ||
         dreamCastle.floor2Rooms.getCameraState().active ||
         dreamCastle.floor2CreativeWing.getCameraState().active ||
-        dreamCastle.floor3Rooms.getCameraState().active;
+        dreamCastle.floor3Rooms.getCameraState().active ||
+        dreamCastle.aquariumExhibit.getCameraState().active;
       if (!isAnyCamActive) {
         restoreExplorationControls();
       }
@@ -1618,6 +1640,9 @@ export function createPlayerController(
     const isCreativeCamActive = Boolean(creativeCam?.active);
     const floor3Cam = dreamCastle?.floor3Rooms.getCameraState();
     const isFloor3CamActive = Boolean(floor3Cam?.active);
+    const isAquariumCamActive = Boolean(
+      dreamCastle?.aquariumExhibit.getCameraState().active,
+    );
     const isBrickCamActive = Boolean(brickWorkshop?.isActive());
 
     const isOverInteractiveHudControl =
@@ -1692,6 +1717,12 @@ export function createPlayerController(
       dreamCastle?.floor3Rooms.applyLookDelta(
         lookDx * 0.0044,
         lookDy * 0.0036,
+      );
+    }
+    if (isAquariumCamActive) {
+      dreamCastle?.aquariumExhibit.applyLookDelta(
+        lookDx * 0.0038,
+        lookDy * 0.003,
       );
     }
     if (isCastleFocusActive) {
@@ -1866,7 +1897,12 @@ export function createPlayerController(
     targetCameraDistance = THREE.MathUtils.clamp(dist, 0.95, 14.5);
   }
 
-  function teleportTo(x: number, z: number, yawRadians?: number) {
+  function teleportTo(
+    x: number,
+    z: number,
+    yawRadians?: number,
+    targetElevationY?: number,
+  ) {
     if (locomotionState === 'mystery_cinematic') {
       return;
     }
@@ -1881,13 +1917,24 @@ export function createPlayerController(
     if (carnivalDistrict.isActive()) {
       carnivalDistrict.skipActiveAttraction();
     }
+    if (fishingPond?.isActive()) {
+      fishingPond.cancelFishing();
+      restoreExplorationControls();
+    }
+    if (dreamCastle?.aquariumExhibit.getCameraState().active) {
+      dreamCastle.aquariumExhibit.exitInspectMode();
+      restoreExplorationControls();
+    }
     if (locomotionState === 'flight' || locomotionState === 'mounting') {
       dismountBroomAndReturnToStand();
     }
     const groundY = getTerrainHeight(x, z);
-    const surfaceY = heartline
+    let surfaceY = heartline
       ? heartline.getSurfaceHeight(x, z, groundY)
       : groundY;
+    if (targetElevationY !== undefined) {
+      surfaceY = targetElevationY;
+    }
     playerPos.set(x, surfaceY, z);
     playerVelocity.set(0, 0, 0);
     verticalVel = 0;
@@ -1904,11 +1951,12 @@ export function createPlayerController(
 
     currentCamPos.set(
       x - Math.sin(cameraYaw) * currentCameraDistance,
-      groundY + 3.0,
+      surfaceY + 2.8,
       z - Math.cos(cameraYaw) * currentCameraDistance,
     );
-    currentLookAt.set(x, groundY + 1.5, z);
+    currentLookAt.set(x, surfaceY + 1.4, z);
     currentRegion = getRegionAtPosition(x, z);
+    onTelemetryChange?.(buildTelemetry());
   }
 
   function buildTelemetry(): PlayerTelemetry {
@@ -1992,11 +2040,19 @@ export function createPlayerController(
       brickCaption ??
       (isWalk && dreamCastle && isWithinDreamCastleTerritory
         ? dreamCastle.nav.getActiveFountainCaption() ??
+          dreamCastle.aquariumExhibit.getActiveCaption() ??
           dreamCastle.floor2CreativeWing.getActiveRoomCaption() ??
           dreamCastle.floor2Rooms.getActiveRoomCaption() ??
           dreamCastle.floor3Rooms.getActiveRoomCaption() ??
           dreamCastle.floor1Rooms.getActiveRoomCaption()
         : null);
+
+    const isInsideAquariumVault = Boolean(
+      dreamCastle &&
+        Math.abs(playerPos.x - dreamCastle.nav.originX) <= 13.0 &&
+        Math.abs(playerPos.z - dreamCastle.nav.originZ) <= 13.0 &&
+        playerPos.y < dreamCastle.nav.baseY - 1.5,
+    );
 
     const horizSpeed =
       locomotionState === 'flight'
@@ -2035,8 +2091,12 @@ export function createPlayerController(
           : false,
       cameraMode,
       cameraDistance: Math.round(targetCameraDistance * 10) / 10,
-      regionName: currentRegion.name,
-      regionSubtitle: currentRegion.subtitle,
+      regionName: isInsideAquariumVault
+        ? 'Royal Aquarium Exhibit'
+        : currentRegion.name,
+      regionSubtitle: isInsideAquariumVault
+        ? 'Collected Fish Species Gallery • Dream Castle Basement'
+        : currentRegion.subtitle,
       isPointerLocked,
       auroraPrompt,
       carnivalPrompt,
@@ -2461,6 +2521,44 @@ export function createPlayerController(
         return;
       }
 
+      if (fishingPond?.isActive()) {
+        const fFocus = fishingPond.getCameraFocus();
+        if (fFocus && fFocus.active) {
+          playerVelocity.set(0, 0, 0);
+          verticalVel = 0;
+          isGrounded = true;
+
+          // Smoothly position Harsha on the front center of the wooden pier facing South across the pond
+          playerPos.lerp(fFocus.playerPos, 1 - Math.exp(-14 * dt));
+          facingYaw = wrapAnglePi(
+            facingYaw +
+              wrapAnglePi(fFocus.playerYaw - facingYaw) *
+                (1 - Math.exp(-14 * dt)),
+          );
+          cameraYaw = fFocus.playerYaw;
+          cameraPitch = 0.22;
+
+          avatar.group.visible = true;
+          avatar.setFirstPersonVisibility(false);
+          avatar.setShadowVisible(true);
+          avatar.group.position.copy(playerPos);
+          avatar.group.rotation.set(0, facingYaw, 0);
+          avatar.updateAnimation(dt, 0, false, elapsedTime, false);
+
+          currentCamPos.lerp(fFocus.camWorldPos, 1 - Math.exp(-9 * dt));
+          currentLookAt.lerp(fFocus.lookWorldPos, 1 - Math.exp(-12 * dt));
+          camera.position.copy(currentCamPos);
+          camera.lookAt(currentLookAt);
+          if (Math.abs(camera.fov - 54.0) > 0.05) {
+            camera.fov = dampValue(camera.fov, 54.0, 8.0, dt);
+            camera.updateProjectionMatrix();
+          }
+        }
+        currentRegion = getRegionAtPosition(playerPos.x, playerPos.z);
+        emitTelemetryIfDiscreteChanged();
+        return;
+      }
+
       // ======================================================================
       // STATE 0: M5B MYSTERY BOX STATE-MACHINE CINEMATIC (Manual Enter Steps)
       // ======================================================================
@@ -2831,6 +2929,7 @@ export function createPlayerController(
             dreamCastle?.floor2Rooms.getCameraState().active ||
             dreamCastle?.floor2CreativeWing.getCameraState().active ||
             dreamCastle?.floor3Rooms.getCameraState().active ||
+            dreamCastle?.aquariumExhibit.getCameraState().active ||
             brickWorkshop?.isActive(),
         );
         const isCameraControlMode =
@@ -2863,9 +2962,13 @@ export function createPlayerController(
           dreamCastle?.floor2CreativeWing.tabletopWorld.isTransitionActive(),
         );
         const isLegoWorkshopActive = Boolean(brickWorkshop?.isActive());
+        const isAquariumInspectActive = Boolean(
+          dreamCastle?.aquariumExhibit.getCameraState().active,
+        );
         const rotLeft =
           !lakeMemoryActive &&
           !isLegoWorkshopActive &&
+          !isAquariumInspectActive &&
           (keys.has('Numpad4') ||
             (!isCameraControlMode && !isLittleCastleActive && keys.has('KeyQ')) ||
             ((isElevatorFpv || isCastleFocusActive || isCameraControlMode) &&
@@ -2874,6 +2977,7 @@ export function createPlayerController(
         const rotRight =
           !lakeMemoryActive &&
           !isLegoWorkshopActive &&
+          !isAquariumInspectActive &&
           (keys.has('Numpad6') ||
             (!isCameraControlMode &&
               !isCastleFocusActive &&
@@ -2971,6 +3075,9 @@ export function createPlayerController(
           dreamCastle?.floor2CreativeWing.getCameraState().active,
         );
         const floor3Active = Boolean(dreamCastle?.floor3Rooms.getCameraState().active);
+        const aquariumActive = Boolean(
+          dreamCastle?.aquariumExhibit.getCameraState().active,
+        );
 
         const anyCastleActivityCamActive =
           isElevatorFpv ||
@@ -2979,7 +3086,8 @@ export function createPlayerController(
           floor2Active ||
           creativeWingActive ||
           isLegoWorkshopActive ||
-          floor3Active;
+          floor3Active ||
+          aquariumActive;
         if (wasAnyCastleActivityCamActive && !anyCastleActivityCamActive) {
           restoreExplorationControls();
         }
@@ -2996,6 +3104,7 @@ export function createPlayerController(
           creativeWingActive ||
           isLegoWorkshopActive ||
           floor3Active ||
+          aquariumActive ||
           floor1Mode === 'sofa_sit' ||
           floor1Mode === 'piano_play' ||
           floor1Mode === 'guitar_play' ||
@@ -3439,14 +3548,11 @@ export function createPlayerController(
             cameraTargetPosition.z,
           );
           const camFloorY = dreamCastle
-            ? Math.max(
+            ? dreamCastle.getSurfaceHeight(
+                cameraTargetPosition.x,
+                cameraTargetPosition.z,
+                cameraTargetPosition.y,
                 camGroundY,
-                dreamCastle.getSurfaceHeight(
-                  cameraTargetPosition.x,
-                  cameraTargetPosition.z,
-                  cameraTargetPosition.y,
-                  camGroundY,
-                ),
               )
             : camGroundY;
           const minCamY = camFloorY + 0.52;
@@ -3527,10 +3633,20 @@ export function createPlayerController(
             playerPos.z,
           );
 
+          const isInCastleBasement = Boolean(
+            dreamCastle &&
+              Math.abs(playerPos.x - dreamCastle.nav.originX) <= 15.0 &&
+              Math.abs(playerPos.z - dreamCastle.nav.originZ) <= 16.5 &&
+              playerPos.y < dreamCastle.nav.baseY - 1.0,
+          );
+          const effectiveOrbitDist = isInCastleBasement
+            ? Math.min(currentCameraDistance, 4.35)
+            : currentCameraDistance;
+
           const horizDist =
-            Math.cos(cameraPitch) * currentCameraDistance;
+            Math.cos(cameraPitch) * effectiveOrbitDist;
           const vertOffset =
-            Math.sin(cameraPitch) * currentCameraDistance + 1.55;
+            Math.sin(cameraPitch) * effectiveOrbitDist + 1.55;
 
           _desiredCamPos.set(
             playerPos.x - Math.sin(cameraYaw) * horizDist,
@@ -3543,9 +3659,11 @@ export function createPlayerController(
             _desiredCamPos.z,
           );
           const camCastleOrGround = dreamCastle
-            ? Math.max(
+            ? dreamCastle.getSurfaceHeight(
+                _desiredCamPos.x,
+                _desiredCamPos.z,
+                playerPos.y,
                 camGround,
-                dreamCastle.getSurfaceHeight(_desiredCamPos.x, _desiredCamPos.z, playerPos.y, camGround),
               )
             : camGround;
           const camSurface = heartline
@@ -3554,15 +3672,67 @@ export function createPlayerController(
           if (_desiredCamPos.y < camSurface + 0.75) {
             _desiredCamPos.y = camSurface + 0.75;
           }
+          let activeCeilY: number | null = null;
           if (dreamCastle) {
-            const ceilY = dreamCastle.nav.getCeilingHeight(
+            activeCeilY = dreamCastle.nav.getCeilingHeight(
               _desiredCamPos.x,
               _desiredCamPos.z,
               playerPos.y,
             );
-            if (ceilY !== null && _desiredCamPos.y > ceilY - 0.42) {
-              _desiredCamPos.y = Math.max(camSurface + 0.75, ceilY - 0.42);
+            if (activeCeilY !== null && _desiredCamPos.y > activeCeilY - 0.45) {
+              _desiredCamPos.y = Math.max(camSurface + 0.75, activeCeilY - 0.45);
             }
+          }
+
+          // Basement Room Boundary & Elevator Shaft Camera Obstruction Resolver:
+          // Keeps the camera strictly inside the Basement Gallery perimeter walls (±12.5m)
+          // and prevents the Royal Elevator Shaft (lx = 0, lz = 8.5, r = 2.05m) from blocking the view
+          if (isInCastleBasement && dreamCastle) {
+            let camLx = _desiredCamPos.x - dreamCastle.nav.originX;
+            let camLz = _desiredCamPos.z - dreamCastle.nav.originZ;
+            const inStairwellCorridor = camLx >= -5.2 && camLx <= -2.7;
+            const maxBasementZ = inStairwellCorridor ? 14.85 : 12.55;
+            camLx = THREE.MathUtils.clamp(camLx, -12.55, 12.55);
+            camLz = THREE.MathUtils.clamp(camLz, -12.55, maxBasementZ);
+
+            // Check 2D ray-circle intersection from player (plx, plz) to camera (camLx, camLz) against Elevator Shaft (0, 8.5, R = 2.05)
+            const plx = playerPos.x - dreamCastle.nav.originX;
+            const plz = playerPos.z - dreamCastle.nav.originZ;
+            const shaftX = dreamCastle.nav.elevatorShaftLocalX;
+            const shaftZ = dreamCastle.nav.elevatorShaftLocalZ;
+            const shaftR = dreamCastle.nav.elevatorCabinRadius + 0.25;
+            const rdx = camLx - plx;
+            const rdz = camLz - plz;
+            const rLen = Math.hypot(rdx, rdz);
+            if (rLen > 0.05) {
+              const dirX = rdx / rLen;
+              const dirZ = rdz / rLen;
+              const fx = plx - shaftX;
+              const fz = plz - shaftZ;
+              const bProj = fx * dirX + fz * dirZ;
+              const cVal = fx * fx + fz * fz - shaftR * shaftR;
+              const disc = bProj * bProj - cVal;
+              if (disc > 0) {
+                const tHit = -bProj - Math.sqrt(disc);
+                if (tHit > 0.35 && tHit < rLen) {
+                  const clippedDist = Math.max(MIN_CAMERA_DISTANCE, tHit - 0.18);
+                  camLx = plx + dirX * clippedDist;
+                  camLz = plz + dirZ * clippedDist;
+                }
+              }
+            }
+
+            // Also push camera out if it sits directly inside the elevator shaft cylinder
+            const sdx = camLx - shaftX;
+            const sdz = camLz - shaftZ;
+            const sDist = Math.hypot(sdx, sdz);
+            if (sDist < shaftR && sDist > 0.001) {
+              camLx = shaftX + (sdx / sDist) * shaftR;
+              camLz = shaftZ + (sdz / sDist) * shaftR;
+            }
+
+            _desiredCamPos.x = dreamCastle.nav.originX + camLx;
+            _desiredCamPos.z = dreamCastle.nav.originZ + camLz;
           }
 
           // Dynamic Raycast Camera Obstruction Resolver (cast ray from player head/look target back toward ideal camera orbit position)
@@ -3587,6 +3757,7 @@ export function createPlayerController(
             }
 
             if (
+              !isInCastleBasement &&
               Math.abs(playerPos.x - dreamCastle.nav.originX) <= 26.0 &&
               Math.abs(playerPos.z - dreamCastle.nav.originZ) <= 26.0
             ) {
@@ -3637,6 +3808,9 @@ export function createPlayerController(
           _desiredCamPos.copy(_desiredLookAt).addScaledVector(_camRayDir, obstructedCameraDistance);
           if (_desiredCamPos.y < camSurface + 0.72) {
             _desiredCamPos.y = camSurface + 0.72;
+          }
+          if (activeCeilY !== null && _desiredCamPos.y > activeCeilY - 0.45) {
+            _desiredCamPos.y = Math.max(camSurface + 0.72, activeCeilY - 0.45);
           }
 
           // Gentle non-locking camera focus when watching Sorting Hat, Compendium 3D pages, Mirror of Desire, or Lake Memory

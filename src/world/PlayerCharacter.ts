@@ -26,7 +26,12 @@ export type AvatarActivityPose =
   | 'groom_brush'
   | 'groom_style'
   | 'lego_build'
-  | 'lego_remote';
+  | 'lego_remote'
+  | 'fishing_cast'
+  | 'fishing_wait'
+  | 'fishing_reel'
+  | 'fishing_pullback'
+  | 'fishing_catch';
 
 export interface AvatarSkatingAnimState {
   active: boolean;
@@ -1644,6 +1649,92 @@ export function createPlayerAvatar(): PlayerAvatarBundle {
             remoteStickLPivot.rotation.z = Math.cos(elapsedTime * 6.8) * 0.28;
             remoteStickRPivot.rotation.x = Math.cos(elapsedTime * 7.8) * 0.28;
             remoteStickRPivot.rotation.z = Math.sin(elapsedTime * 9.2) * 0.32;
+          }
+          return;
+        }
+
+        if (
+          activityPose === 'fishing_cast' ||
+          activityPose === 'fishing_wait' ||
+          activityPose === 'fishing_reel' ||
+          activityPose === 'fishing_pullback' ||
+          activityPose === 'fishing_catch'
+        ) {
+          legoRemoteGroup.visible = false;
+          leftLegPivot.rotation.x = THREE.MathUtils.damp(leftLegPivot.rotation.x, 0.04, dRate, delta);
+          rightLegPivot.rotation.x = THREE.MathUtils.damp(rightLegPivot.rotation.x, -0.06, dRate, delta);
+          leftLegPivot.rotation.z = THREE.MathUtils.damp(leftLegPivot.rotation.z, 0.08, dRate, delta);
+          rightLegPivot.rotation.z = THREE.MathUtils.damp(rightLegPivot.rotation.z, -0.08, dRate, delta);
+
+          if (activityPose === 'fishing_cast') {
+            // Energetic forward two-handed casting swing out over the pond
+            bodyGroup.position.y = THREE.MathUtils.damp(bodyGroup.position.y, 0.03, 14, delta);
+            bodyGroup.rotation.x = THREE.MathUtils.damp(bodyGroup.rotation.x, 0.14, 14, delta);
+            bodyGroup.rotation.y = THREE.MathUtils.damp(bodyGroup.rotation.y, -0.08, 14, delta);
+            rightArmPivot.rotation.x = THREE.MathUtils.damp(rightArmPivot.rotation.x, -1.52, 16, delta);
+            rightArmPivot.rotation.y = THREE.MathUtils.damp(rightArmPivot.rotation.y, 0.28, 16, delta);
+            rightArmPivot.rotation.z = THREE.MathUtils.damp(rightArmPivot.rotation.z, -0.1, 16, delta);
+            leftArmPivot.rotation.x = THREE.MathUtils.damp(leftArmPivot.rotation.x, -1.36, 16, delta);
+            leftArmPivot.rotation.y = THREE.MathUtils.damp(leftArmPivot.rotation.y, -0.42, 16, delta);
+            leftArmPivot.rotation.z = THREE.MathUtils.damp(leftArmPivot.rotation.z, 0.14, 16, delta);
+            headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, 0.12, 12, delta);
+            headPivot.rotation.y = THREE.MathUtils.damp(headPivot.rotation.y, 0, 12, delta);
+            ponytailPivot.rotation.x = 0.26;
+          } else if (activityPose === 'fishing_wait') {
+            // Calm, poised two-handed grip holding the bamboo rod out over the water watching the bobber
+            const breathe = Math.sin(elapsedTime * 2.2);
+            bodyGroup.position.y = THREE.MathUtils.damp(bodyGroup.position.y, breathe * 0.012, dRate, delta);
+            bodyGroup.rotation.x = THREE.MathUtils.damp(bodyGroup.rotation.x, 0.05, dRate, delta);
+            bodyGroup.rotation.y = THREE.MathUtils.damp(bodyGroup.rotation.y, Math.sin(elapsedTime * 1.1) * 0.03, dRate, delta);
+            rightArmPivot.rotation.x = THREE.MathUtils.damp(rightArmPivot.rotation.x, -1.08 + breathe * 0.03, dRate, delta);
+            rightArmPivot.rotation.y = THREE.MathUtils.damp(rightArmPivot.rotation.y, 0.26, dRate, delta);
+            rightArmPivot.rotation.z = THREE.MathUtils.damp(rightArmPivot.rotation.z, -0.12, dRate, delta);
+            leftArmPivot.rotation.x = THREE.MathUtils.damp(leftArmPivot.rotation.x, -0.98 + breathe * 0.03, dRate, delta);
+            leftArmPivot.rotation.y = THREE.MathUtils.damp(leftArmPivot.rotation.y, -0.44, dRate, delta);
+            leftArmPivot.rotation.z = THREE.MathUtils.damp(leftArmPivot.rotation.z, 0.16, dRate, delta);
+            headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, 0.18, dRate, delta);
+            headPivot.rotation.y = THREE.MathUtils.damp(headPivot.rotation.y, Math.sin(elapsedTime * 0.9) * 0.05, dRate, delta);
+            ponytailPivot.rotation.x = 0.12;
+          } else if (activityPose === 'fishing_reel') {
+            // Active Spacebar reel-in: leaning back to pump the rod while right hand cranks the brass reel wheel!
+            const crank = elapsedTime * 18.0;
+            const s = Math.sin(crank);
+            const c = Math.cos(crank);
+            bodyGroup.position.y = THREE.MathUtils.damp(bodyGroup.position.y, 0.02 + Math.abs(s) * 0.025, 16, delta);
+            bodyGroup.rotation.x = THREE.MathUtils.damp(bodyGroup.rotation.x, -0.1, 14, delta);
+            bodyGroup.rotation.y = THREE.MathUtils.damp(bodyGroup.rotation.y, -0.06 + s * 0.04, 14, delta);
+            leftArmPivot.rotation.x = THREE.MathUtils.damp(leftArmPivot.rotation.x, -1.28 + s * 0.08, 16, delta);
+            leftArmPivot.rotation.y = THREE.MathUtils.damp(leftArmPivot.rotation.y, -0.46, 16, delta);
+            leftArmPivot.rotation.z = THREE.MathUtils.damp(leftArmPivot.rotation.z, 0.16, 16, delta);
+            rightArmPivot.rotation.x = THREE.MathUtils.damp(rightArmPivot.rotation.x, -1.16 + s * 0.18, 18, delta);
+            rightArmPivot.rotation.y = THREE.MathUtils.damp(rightArmPivot.rotation.y, 0.3 + c * 0.14, 18, delta);
+            rightArmPivot.rotation.z = THREE.MathUtils.damp(rightArmPivot.rotation.z, -0.14, 16, delta);
+            headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, 0.14, 14, delta);
+            ponytailPivot.rotation.x = 0.22 + Math.abs(s) * 0.12;
+          } else if (activityPose === 'fishing_pullback') {
+            // Fish is pulling the hook in reverse: Harsha braces forward against the tug-of-war line tension
+            const tugJitter = Math.sin(elapsedTime * 22.0);
+            bodyGroup.position.y = THREE.MathUtils.damp(bodyGroup.position.y, -0.02, 16, delta);
+            bodyGroup.rotation.x = THREE.MathUtils.damp(bodyGroup.rotation.x, 0.15 + tugJitter * 0.025, 16, delta);
+            bodyGroup.rotation.y = THREE.MathUtils.damp(bodyGroup.rotation.y, tugJitter * 0.035, 16, delta);
+            rightArmPivot.rotation.x = THREE.MathUtils.damp(rightArmPivot.rotation.x, -1.22 + tugJitter * 0.06, 18, delta);
+            rightArmPivot.rotation.y = THREE.MathUtils.damp(rightArmPivot.rotation.y, 0.24, 16, delta);
+            leftArmPivot.rotation.x = THREE.MathUtils.damp(leftArmPivot.rotation.x, -1.18 - tugJitter * 0.05, 18, delta);
+            leftArmPivot.rotation.y = THREE.MathUtils.damp(leftArmPivot.rotation.y, -0.44, 16, delta);
+            headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, 0.2, 14, delta);
+            ponytailPivot.rotation.x = 0.25;
+          } else {
+            // 'fishing_catch': Joyful celebratory pose holding the rod high as the landed koi gleams over the pier
+            const joy = Math.sin(elapsedTime * 5.5);
+            bodyGroup.position.y = THREE.MathUtils.damp(bodyGroup.position.y, Math.abs(joy) * 0.035, 14, delta);
+            bodyGroup.rotation.x = THREE.MathUtils.damp(bodyGroup.rotation.x, -0.05, dRate, delta);
+            bodyGroup.rotation.y = THREE.MathUtils.damp(bodyGroup.rotation.y, joy * 0.08, dRate, delta);
+            rightArmPivot.rotation.x = THREE.MathUtils.damp(rightArmPivot.rotation.x, -1.35, dRate, delta);
+            rightArmPivot.rotation.y = THREE.MathUtils.damp(rightArmPivot.rotation.y, 0.22, dRate, delta);
+            leftArmPivot.rotation.x = THREE.MathUtils.damp(leftArmPivot.rotation.x, -1.45 + joy * 0.15, dRate, delta);
+            leftArmPivot.rotation.z = THREE.MathUtils.damp(leftArmPivot.rotation.z, 0.42, dRate, delta);
+            headPivot.rotation.x = THREE.MathUtils.damp(headPivot.rotation.x, 0.08, dRate, delta);
+            headPivot.rotation.z = THREE.MathUtils.damp(headPivot.rotation.z, joy * 0.08, dRate, delta);
           }
           return;
         }

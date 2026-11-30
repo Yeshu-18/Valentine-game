@@ -133,6 +133,12 @@ export function createIslandTerrain(
       }
     }
 
+    // Recess the visual grass terrain mesh beneath the Pastel Dream Castle basement floor (y = 5.5m)
+    // so outdoor grass never slices through the Floor 1 -> Basement staircase or Aquarium Exhibit room
+    if (Math.abs(vx - 88.0) <= 14.5 && Math.abs(vz - 18.0) <= 14.8) {
+      vy = Math.min(vy, 4.75);
+    }
+
     posAttr.setY(i, vy);
   }
 

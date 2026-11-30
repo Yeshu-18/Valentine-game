@@ -84,6 +84,14 @@ export const CASTLE_GATE_POS = {
   z: 70.08,
 } as const;
 
+export const EMERALD_POND_POS = {
+  x: -52.0,
+  y: 4.4,
+  z: -42.0,
+  radius: 7.2,
+  pierEndZ: -44.2,
+} as const;
+
 const CASTLE_AXIS_COS = Math.SQRT1_2; // cos(-pi/4) = +0.70710678
 const CASTLE_AXIS_SIN = -Math.SQRT1_2; // sin(-pi/4) = -0.70710678
 
@@ -730,6 +738,10 @@ export function isInsideSightlineCorridor(x: number, z: number): boolean {
   if (Math.hypot(x - CASTLE_TERRACE_POS.x, z - CASTLE_TERRACE_POS.z) < 15.0) {
     return true;
   }
+  // Protect the Emerald Foothills Fishing Pond clearing (-52.0, -42.0) so random trees don't spawn inside the pond or wooden pier
+  if (Math.hypot(x - EMERALD_POND_POS.x, z - EMERALD_POND_POS.z) < 15.0) {
+    return true;
+  }
   // Protect the Pastel Dream Castle & Rear Garden (x: 68..108, z: -2..60) and Heartline Precinct & Meadow (x: 36..132, z: 62..140)
   if (
     (x >= 68.0 && x <= 108.0 && z >= -2.0 && z <= 60.0) ||
@@ -932,6 +944,28 @@ export function getTerrainHeight(x: number, z: number): number {
     height = THREE.MathUtils.lerp(height, 8.2, brickFlatWeight);
   }
 
+  // Level shelf at the Emerald Foothills Fishing Pond (-52, -42) at Y = 4.40m so the pond shoreline and wooden pier sit level
+  const distFromEmeraldPond = Math.hypot(
+    x - EMERALD_POND_POS.x,
+    z - EMERALD_POND_POS.z,
+  );
+  if (distFromEmeraldPond < 17.5) {
+    const pondShelfWeight = 1.0 - smoothstep(10.8, 17.5, distFromEmeraldPond);
+    height = THREE.MathUtils.lerp(height, EMERALD_POND_POS.y, pondShelfWeight);
+  }
+
+  // Elevated walkable cedar plank deck on the Emerald Foothills wooden fishing pier (localX: -1.23..+1.23, localZ: -8.4..-2.2)
+  const pierDx = Math.abs(x - EMERALD_POND_POS.x);
+  const pierLocalZ = z - EMERALD_POND_POS.z;
+  if (pierDx <= 1.26 && pierLocalZ >= -8.65 && pierLocalZ <= -2.12) {
+    const pierRampIn = smoothstep(-8.65, -8.15, pierLocalZ);
+    const pierSideFade = 1.0 - smoothstep(1.12, 1.26, pierDx);
+    height = Math.max(
+      height,
+      EMERALD_POND_POS.y + 0.27 * pierRampIn * pierSideFade,
+    );
+  }
+
   // Level shelf at the Heartline Coaster Precinct, Station, Love Meadow, Lagoon Skywalk Rim & Track Footprint (x: 38..145, z: 62.5..134) at Y = 12.5m
   const heartlineBoxDx = Math.max(0, 38.0 - x, x - 145.0);
   const heartlineBoxDz = Math.max(0, 62.5 - z, z - 134.0);
@@ -1130,6 +1164,21 @@ export function isWalkablePosition(x: number, z: number): boolean {
     x > ISLAND_BOUNDS.maxX ||
     z < ISLAND_BOUNDS.minZ ||
     z > ISLAND_BOUNDS.maxZ
+  ) {
+    return false;
+  }
+
+  // Emerald Foothills Fishing Pond: Wooden pier deck is walkable, open pond water is not walkable
+  const onEmeraldFishingPier =
+    Math.abs(x - EMERALD_POND_POS.x) <= 1.2 &&
+    z >= EMERALD_POND_POS.z - 8.6 &&
+    z <= EMERALD_POND_POS.z - 2.18;
+  if (onEmeraldFishingPier) {
+    return true;
+  }
+  if (
+    Math.hypot(x - EMERALD_POND_POS.x, z - EMERALD_POND_POS.z) <
+    EMERALD_POND_POS.radius - 0.3
   ) {
     return false;
   }

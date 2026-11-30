@@ -42,6 +42,11 @@ import {
   HeartTreePlacement,
 } from './CastleHeartTrees';
 import { createCastleRoyalExterior } from './CastleRoyalExterior';
+import {
+  AquariumCameraState,
+  CastleAquariumExhibitBundle,
+  createCastleAquariumExhibit,
+} from './CastleAquariumExhibit';
 
 export interface DreamCastleBundle {
   group: THREE.Group;
@@ -54,12 +59,13 @@ export interface DreamCastleBundle {
   creativeWing: CreativeWing;
   floor2CreativeWing: CastleFloor2CreativeWingBundle;
   floor3Rooms: CastleFloor3RoomsBundle;
+  aquariumExhibit: CastleAquariumExhibitBundle;
   rearGarden: CastleGardenBundle;
   heartTrees: CastleHeartTreesBundle;
   setAvatarRoseCallback: (cb: (held: boolean) => void) => void;
   getSurfaceHeight: (wx: number, wz: number, playerY: number, defaultGroundY: number) => number;
   isInsideCastle: (wx: number, wz: number) => boolean;
-  getProximityPrompt: (playerPos: THREE.Vector3) => { prompt: string; action: 'door' | 'call_elevator' | 'fountain' | 'telescope' | 'floor1_room' | 'floor2_room' | 'floor3_room' | 'none' } | null;
+  getProximityPrompt: (playerPos: THREE.Vector3) => { prompt: string; action: 'door' | 'call_elevator' | 'fountain' | 'telescope' | 'floor1_room' | 'floor2_room' | 'floor3_room' | 'aquarium_exhibit' | 'none' } | null;
   interact: (playerPos?: THREE.Vector3) => boolean;
   handleElevatorFloorSelect: (floorNum: number) => boolean;
   performPredefinedDance: (stepIndex: number) => void;
@@ -1236,12 +1242,22 @@ export function createDreamCastle(): DreamCastleBundle {
   // ========================================================================
   // 4. LEVEL 1: GRAND ENTRANCE HALL, FOUNTAIN HOLOGRAM & CHANDELIER
   // ========================================================================
-  // Main Floor 1 Marble Slab: top surface at exact y = +0.25m
-  const floor1Geo = tracker.trackGeo(new THREE.BoxGeometry(31.0, 0.4, 31.0));
-  floor1Geo.translate(0, 0.05, 0);
-  const floor1Mesh = new THREE.Mesh(floor1Geo, mats.blushRoseMarble);
-  floor1Mesh.receiveShadow = true;
-  group.add(floor1Mesh);
+  // Main Floor 1 Marble Slab: top surface at exact y = +0.25m, split around Basement Stairwell (lx: -5.3..-2.6, lz: 11.5..15.2)
+  const floor1Plates = [
+    { x: 0, z: -2.0, w: 31.0, d: 27.0 }, // South & Central Main Hall (lz: -15.5 .. +11.5)
+    { x: 0, z: 15.35, w: 31.0, d: 0.3 }, // North Rim (lz: +15.2 .. +15.5)
+    { x: -10.4, z: 13.35, w: 10.2, d: 3.7 }, // West of Basement Stairs (lx: -15.5 .. -5.3, lz: +11.5 .. +15.2)
+    { x: 6.45, z: 13.35, w: 18.1, d: 3.7 }, // East of Basement Stairs (lx: -2.6 .. +15.5, lz: +11.5 .. +15.2)
+  ];
+  floor1Plates.forEach((fp) => {
+    const fGeo = tracker.trackGeo(new THREE.BoxGeometry(fp.w, 0.4, fp.d));
+    fGeo.translate(fp.x, 0.05, fp.z);
+    const fMesh = new THREE.Mesh(fGeo, mats.blushRoseMarble);
+    fMesh.receiveShadow = true;
+    fMesh.updateMatrix();
+    fMesh.matrixAutoUpdate = false;
+    group.add(fMesh);
+  });
 
   // Carpets, Runners, and Medallions sit at y = 0.275m - 0.285m with polygonOffset enabled to prevent Z-fighting
   const carpetOverlayMat = tracker.trackMat(
@@ -4023,6 +4039,18 @@ export function createDreamCastle(): DreamCastleBundle {
     colliders.push(c);
   }
 
+  const aquariumExhibit = createCastleAquariumExhibit(
+    tracker,
+    mats,
+    nav.originX,
+    nav.baseY,
+    nav.originZ,
+  );
+  group.add(aquariumExhibit.group);
+  for (const c of aquariumExhibit.colliders) {
+    colliders.push(c);
+  }
+
   // ========================================================================
   // 10C. SIGNATURE 3D HEART TREES, ROMANTIC CASTLE ARCHITECTURE,
   //      UN-MIRRORED WORLD ENGRAVINGS & YESHWANTH ENTRANCE PRESENTATION
@@ -4615,9 +4643,10 @@ export function createDreamCastle(): DreamCastleBundle {
   stairPlaqueNorth.rotation.y = 0; // Faces +Z (Mezzanine Gallery)
   group.add(stairPlaqueBoard, stairPlaqueSouth, stairPlaqueNorth);
 
-  // Hidden Basement Secret Romantic Shrine (y = -4.5m, lz = -11.5m)
+  // Hidden Basement Secret Romantic Shrine (y = -4.5m, NE Alcove at lx = 8.6m, lz = 9.6m facing South-West)
   const secretVaultShrineGroup = new THREE.Group();
-  secretVaultShrineGroup.position.set(0, -4.5, -11.5);
+  secretVaultShrineGroup.position.set(8.6, -4.5, 9.6);
+  secretVaultShrineGroup.rotation.y = Math.PI * 0.85;
   const shrinePedestal = new THREE.Mesh(
     tracker.trackGeo(new THREE.CylinderGeometry(1.15, 1.35, 0.92, 16)).translate(0, 0.46, 0),
     mats.blushRoseMarble,
@@ -5085,6 +5114,7 @@ export function createDreamCastle(): DreamCastleBundle {
   const _promptFloor1Room = { prompt: '', action: 'floor1_room' as const };
   const _promptFloor2Room = { prompt: '', action: 'floor2_room' as const };
   const _promptFloor3Room = { prompt: '', action: 'floor3_room' as const };
+  const _promptAquariumExhibit = { prompt: '', action: 'aquarium_exhibit' as const };
   const _promptFountain = { prompt: '[E] Touch Fountain Water', action: 'fountain' as const };
   const _promptTelescope = {
     prompt: '[E] Look through Gilded Telescope',
@@ -5113,6 +5143,7 @@ export function createDreamCastle(): DreamCastleBundle {
     creativeWing: floor2CreativeWing,
     floor2CreativeWing,
     floor3Rooms,
+    aquariumExhibit,
     rearGarden,
     heartTrees,
 
@@ -5132,6 +5163,14 @@ export function createDreamCastle(): DreamCastleBundle {
       if (nav.activeCameraFocus?.mode === 'entrance') {
         return null;
       }
+      // Priority 0: Active Aquarium Exhibit Inspection Prompt
+      if (aquariumExhibit.getCameraState().active) {
+        const aqPrompt = aquariumExhibit.getProximityPrompt(playerPos);
+        if (aqPrompt) {
+          _promptAquariumExhibit.prompt = aqPrompt;
+          return _promptAquariumExhibit;
+        }
+      }
       // Priority 1: Royal Crystal Elevator (Inside FPV or Outside Entry)
       if (nav.isElevatorFpvActive || nav.isInsideElevatorCabin(playerPos)) {
         return _promptElevatorInside;
@@ -5147,6 +5186,13 @@ export function createDreamCastle(): DreamCastleBundle {
       const { lx, lz } = nav.worldToLocal(playerPos.x, playerPos.z);
       if (Math.hypot(lx, lz - (-13.5)) <= 2.8 && playerPos.y >= nav.baseY + 14.5) {
         return _promptTelescope;
+      }
+
+      // Priority 2B: Royal Aquarium Exhibit Room (Level -1)
+      const aqRoomPrompt = aquariumExhibit.getProximityPrompt(playerPos);
+      if (aqRoomPrompt) {
+        _promptAquariumExhibit.prompt = aqRoomPrompt;
+        return _promptAquariumExhibit;
       }
 
       // Priority 3: Floor 3 Rooms (Star Lounge, Heart Gallery, Infinite Mirrors, Cloud Bed, Aurora Sanctuary)
@@ -5190,7 +5236,10 @@ export function createDreamCastle(): DreamCastleBundle {
       }
 
       if (playerPos) {
-        // Priority 0: If currently inside an active Floor 3, Floor 2, or Floor 1 camera mode, interact cleanly exits/toggles it
+        // Priority 0: If currently inside an active Aquarium, Floor 3, Floor 2, or Floor 1 camera mode, interact cleanly exits/toggles it
+        if (aquariumExhibit.getCameraState().active) {
+          return aquariumExhibit.interact(playerPos);
+        }
         if (floor3Rooms.getCameraState().active) {
           return floor3Rooms.interact(playerPos);
         }
@@ -5220,6 +5269,11 @@ export function createDreamCastle(): DreamCastleBundle {
         const { lx, lz } = nav.worldToLocal(playerPos.x, playerPos.z);
         if (Math.hypot(lx, lz - (-13.5)) <= 2.8 && playerPos.y >= nav.baseY + 14.5) {
           nav.triggerRooftopPanoramicPan(playerPos, true);
+          return true;
+        }
+
+        // Priority 2B: Royal Aquarium Exhibit Room (Level -1)
+        if (aquariumExhibit.interact(playerPos)) {
           return true;
         }
 
@@ -5284,6 +5338,18 @@ export function createDreamCastle(): DreamCastleBundle {
         _cameraFocusOut.isFirstPersonSeated = false;
         _cameraFocusOut.seatWorldPos = nav.activeCameraFocus.seatWorldPos;
         _cameraFocusOut.seatYaw = nav.activeCameraFocus.seatYaw;
+        return _cameraFocusOut;
+      }
+      const aqCam: AquariumCameraState = aquariumExhibit.getCameraState();
+      if (aqCam.active) {
+        _cameraFocusOut.target = aqCam.lookWorldPos;
+        _cameraFocusOut.position = aqCam.camWorldPos;
+        _cameraFocusOut.fov = 52;
+        _cameraFocusOut.blendAlpha = aqCam.blendAlpha;
+        _cameraFocusOut.isSitting = false;
+        _cameraFocusOut.isFirstPersonSeated = false;
+        _cameraFocusOut.seatWorldPos = undefined;
+        _cameraFocusOut.seatYaw = undefined;
         return _cameraFocusOut;
       }
       const room3Cam: Floor3CameraState = floor3Rooms.getCameraState();
@@ -5360,7 +5426,13 @@ export function createDreamCastle(): DreamCastleBundle {
         floor2CreativeWing.getCameraState().active ||
         floor2CreativeWing.tabletopWorld.isTransitionActive();
       const f3CamActive = floor3Rooms.getCameraState().active;
+      const aqCamActive = aquariumExhibit.getCameraState().active;
       const inElevator = nav.isElevatorFpvActive;
+
+      aquariumExhibit.group.visible = true;
+      if (aqCamActive || inElevator || (isNearKeep && relY < 2.5)) {
+        aquariumExhibit.update(delta, clockVal, playerPos);
+      }
 
       // Keep all Dream Castle floors, Creative Wing, Little Dream World & Rear Garden visible
       // so the castle interior, exterior Love Walkway, and Little Dream Castle are never culled
@@ -5753,6 +5825,7 @@ export function createDreamCastle(): DreamCastleBundle {
     },
 
     dispose: () => {
+      aquariumExhibit.dispose();
       tracker.dispose();
       while (group.children.length > 0) {
         group.remove(group.children[0]);

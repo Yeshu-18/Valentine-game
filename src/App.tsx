@@ -50,6 +50,12 @@ import {
   CuteAnimalNpcSystemBundle,
   createCuteAnimalNpcSystem,
 } from './world/CuteAnimalNpcSystem';
+import {
+  EMERALD_POND_FISH_VARIETIES,
+  EmeraldFishingPondHudState,
+  EmeraldFoothillsFishingPondBundle,
+  createEmeraldFoothillsFishingPond,
+} from './world/EmeraldFoothillsFishingPond';
 import { createWizardingSchoolSystem } from './world/WizardingSchool';
 import { createAncientForestSystem } from './world/forest/AncientForest';
 import { createEnchantedGardenSystem } from './world/forest/EnchantedGarden';
@@ -73,6 +79,7 @@ import {
   BROOM_STAND_POS,
   CASTLE_KEEP_POS,
   CASTLE_TERRACE_POS,
+  EMERALD_POND_POS,
   ISLAND_ZONES,
   castleLocalToWorld,
   getTerrainHeight,
@@ -270,6 +277,21 @@ export default function App() {
     ratsCaught: 0,
     totalCaught: 0,
   });
+  const fishingPondRef = useRef<EmeraldFoothillsFishingPondBundle | null>(null);
+  const [fishingPondHud, setFishingPondHud] =
+    useState<EmeraldFishingPondHudState>({
+      nearPier: false,
+      distanceToPierMeters: 99,
+      phase: 'IDLE',
+      statusHint: 'Press [E] to Cast Line',
+      reelProgress: 0.32,
+      hookDistanceMeters: 4.2,
+      isFishPullingBack: false,
+      hookedFishVariety: null,
+      lastCatch: null,
+      discoveredFishIds: [],
+      totalFishCaught: 0,
+    });
 
   // Phase 4.1: Private Romantic World Shared-Renderer State & Refs
   const heartIslandGroupRef = useRef<THREE.Group | null>(null);
@@ -673,6 +695,10 @@ export default function App() {
     heartIslandWorldGroup.add(cuteAnimals.group);
     cuteAnimalsRef.current = cuteAnimals;
 
+    const fishingPond = createEmeraldFoothillsFishingPond();
+    heartIslandWorldGroup.add(fishingPond.group);
+    fishingPondRef.current = fishingPond;
+
     // 3A. Build Independent Private Romantic World Terrain & Location Blockout
     const privateWorldScene = createPrivateWorldScene(renderer);
     scene.add(privateWorldScene.group);
@@ -783,6 +809,7 @@ export default function App() {
       dreamCastle,
       brickWorkshop,
       heartlinePrecinct,
+      fishingPond,
     );
     controllerRef.current = playerController;
 
@@ -933,6 +960,27 @@ export default function App() {
       if (revealDirector.isActive()) {
         return;
       }
+      const pondState = fishingPond.getHudState();
+      if (e.code === 'Escape' && pondState.phase !== 'IDLE') {
+        e.preventDefault();
+        fishingPond.cancelFishing();
+        setFishingPondHud({ ...fishingPond.getHudState() });
+        return;
+      }
+      if (
+        e.code === 'Space' &&
+        (pondState.phase === 'BITE_REELING' ||
+          pondState.phase === 'WAITING_FOR_BITE' ||
+          (!e.repeat && pondState.phase === 'CAUGHT_SHOWCASE'))
+      ) {
+        e.preventDefault();
+        fishingPond.handlePrimaryAction(
+          playerController.getPosition(),
+          ambientSoundRef.current?.isMuted() ?? false,
+        );
+        setFishingPondHud({ ...fishingPond.getHudState() });
+        return;
+      }
       if ((e.code === 'KeyE' || e.code === 'Enter') && !e.repeat) {
         const livePos = playerController.getPosition();
         const atSpecialGate =
@@ -942,6 +990,16 @@ export default function App() {
           nearSpecialGateRef.current = true;
           setNearSpecialGate(true);
           setStoryPhase('EPILOGUE');
+          return;
+        }
+        if (
+          fishingPond.handlePrimaryAction(
+            livePos,
+            ambientSoundRef.current?.isMuted() ?? false,
+          )
+        ) {
+          e.preventDefault();
+          setFishingPondHud({ ...fishingPond.getHudState() });
           return;
         }
         if (
@@ -986,6 +1044,7 @@ export default function App() {
     let idleFrameParity = 0;
     let lastPrivateDiscreteSig = '';
     let lastCritterChaseSig = '';
+    let lastFishingPondSig = '';
 
     const gardenCenterW = castleLocalToWorld(25.0, 24.0);
     const forestCenterW = castleLocalToWorld(64.0, 12.0);
@@ -1099,6 +1158,12 @@ export default function App() {
           playerPos,
           ambientSoundRef.current?.isMuted() ?? false,
         );
+        fishingPond.update(
+          delta,
+          elapsed,
+          playerPos,
+          ambientSoundRef.current?.isMuted() ?? false,
+        );
         islandTerrain.update(elapsed);
 
         revealDirector.update(delta, elapsed);
@@ -1121,7 +1186,9 @@ export default function App() {
       if (distCastleForToolSq <= 55.0 * 55.0) {
         galleryPlacementTool.update();
       }
-      const isIdle = playerController.isCompletelyIdle();
+      const isIdle =
+        playerController.isCompletelyIdle() &&
+        fishingPond.getHudState().phase === 'IDLE';
 
       // Periodic District Detail Sub-Group Distance Visibility Culling (> 135m)
       visibilityCullTimer += delta;
@@ -1169,6 +1236,12 @@ export default function App() {
           playerPos,
           ambientSoundRef.current?.isMuted() ?? false,
         );
+        fishingPond.update(
+          delta,
+          elapsed,
+          playerPos,
+          ambientSoundRef.current?.isMuted() ?? false,
+        );
         islandTerrain.update(elapsed);
         atmosphere.update(playerPos, delta, elapsed);
         composer.render();
@@ -1176,7 +1249,7 @@ export default function App() {
 
       // Lightweight DOM Ref HUD update (zero React reconciliation thrashing)
       hudFastTimer += delta;
-      if (hudFastTimer >= 0.12) {
+      if (hudFastTimer >= 0.06) {
         hudFastTimer = 0;
         const fast = playerController.getFastHudState();
         const atSpecialGate = isNearSpecialGate(fast.x, fast.z);
@@ -1221,6 +1294,24 @@ export default function App() {
         if (chaseSig !== lastCritterChaseSig) {
           lastCritterChaseSig = chaseSig;
           setCritterChaseHud({ ...nextChase });
+        }
+
+        const nextPond = fishingPond.getHudState();
+        const pondSig = [
+          nextPond.nearPier ? 1 : 0,
+          nextPond.phase,
+          nextPond.statusHint,
+          nextPond.phase === 'BITE_REELING'
+            ? Math.round(nextPond.reelProgress * 50)
+            : 0,
+          nextPond.isFishPullingBack ? 1 : 0,
+          nextPond.lastCatch?.id ?? '',
+          nextPond.totalFishCaught,
+          nextPond.discoveredFishIds.length,
+        ].join('|');
+        if (pondSig !== lastFishingPondSig) {
+          lastFishingPondSig = pondSig;
+          setFishingPondHud({ ...nextPond });
         }
       }
 
@@ -1279,6 +1370,8 @@ export default function App() {
       vegetation.dispose();
       cuteAnimals.dispose();
       cuteAnimalsRef.current = null;
+      fishingPond.dispose();
+      fishingPondRef.current = null;
       islandTerrain.dispose();
       atmosphere.dispose();
       composer.dispose();
@@ -1343,10 +1436,15 @@ export default function App() {
     }
   };
 
-  const handleTeleport = (x: number, z: number, yawRadians?: number) => {
+  const handleTeleport = (
+    x: number,
+    z: number,
+    yawRadians?: number,
+    targetElevationY?: number,
+  ) => {
     const ctrl = controllerRef.current;
     if (!ctrl) return;
-    ctrl.teleportTo(x, z, yawRadians);
+    ctrl.teleportTo(x, z, yawRadians, targetElevationY);
     const atGate = isNearSpecialGate(x, z);
     nearSpecialGateRef.current = atGate;
     setNearSpecialGate(atGate);
@@ -1869,12 +1967,15 @@ export default function App() {
               <span>
                 {telemetry.castleFountainCaption === 'I Love u Mandu 💕'
                   ? 'Starlight Orchid Conservatory • Yeshwanth & Harsha'
-                  : telemetry.regionName === 'Playful Brick District'
-                    ? 'Playful Brick District • LEGO World Workshop'
-                    : 'Crystal Lotus Fountain • Yeshwanth & Harsha'}
+                  : telemetry.regionName === 'Royal Aquarium Exhibit' ||
+                      telemetry.castleFountainCaption.includes('Caught at:')
+                    ? 'Royal Aquarium Exhibit • Collected Fish Plaque'
+                    : telemetry.regionName === 'Playful Brick District'
+                      ? 'Playful Brick District • LEGO World Workshop'
+                      : 'Crystal Lotus Fountain • Yeshwanth & Harsha'}
               </span>
             </div>
-            <p className="text-lg leading-relaxed text-amber-100 font-serif italic font-semibold drop-shadow-[0_0_10px_rgba(244,114,182,0.7)]">
+            <p className="text-sm sm:text-base leading-relaxed text-amber-100 font-serif italic font-semibold drop-shadow-[0_0_10px_rgba(244,114,182,0.7)]">
               {telemetry.castleFountainCaption}
             </p>
           </div>
@@ -2201,13 +2302,17 @@ export default function App() {
               <span className="text-xs font-semibold text-pink-200">
                 {telemetry.castlePrompt.includes('Heartline')
                   ? 'Heartline — The Sky of Our Dreams'
-                  : telemetry.regionName === 'Playful Brick District' ||
-                    telemetry.castlePrompt.includes('LEGO') ||
-                    telemetry.castlePrompt.includes('Build Studio') ||
-                    telemetry.castlePrompt.includes('Guidebook') ||
-                    telemetry.castlePrompt.includes('Bring to Life')
-                    ? 'Playful Brick District • LEGO Workshop'
-                    : 'Pastel Dream Castle'}
+                  : telemetry.regionName === 'Royal Aquarium Exhibit' ||
+                      telemetry.castlePrompt.includes('Plaque') ||
+                      telemetry.castlePrompt.includes('Aquarium')
+                    ? 'Royal Aquarium Exhibit • Dream Castle'
+                    : telemetry.regionName === 'Playful Brick District' ||
+                        telemetry.castlePrompt.includes('LEGO') ||
+                        telemetry.castlePrompt.includes('Build Studio') ||
+                        telemetry.castlePrompt.includes('Guidebook') ||
+                        telemetry.castlePrompt.includes('Bring to Life')
+                      ? 'Playful Brick District • LEGO Workshop'
+                      : 'Pastel Dream Castle'}
               </span>
               <span className="text-xs text-slate-200 whitespace-nowrap">
                 {telemetry.castlePrompt}
@@ -2451,6 +2556,300 @@ export default function App() {
         </div>
       )}
 
+      {/* Emerald Foothills Fishing Pond: Unobstructed Compact Pier Prompt, Right-Side Hook-Reverse Reel Meter & Catch Card */}
+      {storyPhase === 'DREAM_WORLD' &&
+        !isInMysteryCinematic &&
+        !revealUiState.active &&
+        !nearSpecialGate &&
+        !telemetry.carnivalOverlay &&
+        telemetry.legoWorkshopState?.mode !== 'lego_build' &&
+        (fishingPondHud.nearPier || fishingPondHud.phase !== 'IDLE') && (
+          <>
+            {/* 1. IDLE Pier Cast Prompt: slim single-line bar at bottom-16 so Harsha & the pond are never blocked */}
+            {fishingPondHud.phase === 'IDLE' && (
+              <div className="pointer-events-auto fixed bottom-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 bg-slate-950/90 border border-teal-300/40 rounded-xl px-3.5 py-2 text-white shadow-xl">
+                <Sparkles className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+                <span className="text-xs font-medium text-slate-100">
+                  Press{' '}
+                  <kbd className="px-1.5 py-0.5 bg-slate-800 rounded border border-white/15 font-mono text-amber-200">
+                    [E]
+                  </kbd>{' '}
+                  to Cast Line
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-teal-950/80 border border-teal-400/30 text-[10px] font-mono-tabular text-teal-200">
+                  {fishingPondHud.discoveredFishIds.length}/
+                  {EMERALD_POND_FISH_VARIETIES.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ctrl = controllerRef.current;
+                    const pond = fishingPondRef.current;
+                    if (!ctrl || !pond) return;
+                    if (
+                      pond.handlePrimaryAction(
+                        ctrl.getPosition(),
+                        ambientSoundRef.current?.isMuted() ?? false,
+                      )
+                    ) {
+                      setFishingPondHud({ ...pond.getHudState() });
+                    }
+                  }}
+                  className="ml-1 px-2.5 py-1 rounded-lg bg-teal-400 hover:bg-teal-300 text-slate-950 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Cast [E]
+                </button>
+              </div>
+            )}
+
+            {/* 2. CASTING / WAITING_FOR_BITE / BITE_REELING: Docked at Top-Right (right-6 top-5) so the 3D Pond, Pier, Hook & Fish are 100% unobstructed! */}
+            {(fishingPondHud.phase === 'CASTING' ||
+              fishingPondHud.phase === 'WAITING_FOR_BITE' ||
+              fishingPondHud.phase === 'BITE_REELING') && (
+              <div className="pointer-events-auto fixed top-5 right-6 z-30 w-80 max-w-[calc(100vw-3rem)]">
+                <div className="flex flex-col gap-2.5 bg-slate-950/92 border border-teal-300/45 rounded-2xl p-3.5 text-white shadow-2xl">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-teal-200">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>
+                        {fishingPondHud.phase === 'BITE_REELING'
+                          ? `${fishingPondHud.hookedFishVariety?.name ?? 'Koi'} Hooked!`
+                          : 'Fishing Line Cast'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono-tabular text-slate-400">
+                      {fishingPondHud.discoveredFishIds.length}/
+                      {EMERALD_POND_FISH_VARIETIES.length} Found
+                    </span>
+                  </div>
+
+                  {/* Interactive Hook-Reverse & Continuous Spacebar Tug-of-War Meter */}
+                  {fishingPondHud.phase === 'BITE_REELING' ? (
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span
+                          className={
+                            fishingPondHud.isFishPullingBack
+                              ? 'text-rose-300 font-semibold'
+                              : 'text-emerald-300 font-semibold'
+                          }
+                        >
+                          {fishingPondHud.isFishPullingBack
+                            ? '◀ Fish Pulling Hook Back!'
+                            : 'Reeling Hook to Pier ▶'}
+                        </span>
+                        <span className="font-mono-tabular text-amber-200 font-semibold">
+                          {fishingPondHud.hookDistanceMeters.toFixed(1)}m to
+                          Pier
+                        </span>
+                      </div>
+
+                      {/* Tug-of-war track: Left (0%) = Deep Pond, Right (100%) = Landed at Pier */}
+                      <div className="relative h-4 w-full rounded-full bg-slate-900 border border-white/20 overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-75 ${
+                            fishingPondHud.isFishPullingBack
+                              ? 'bg-gradient-to-r from-rose-500/80 to-amber-400'
+                              : 'bg-gradient-to-r from-teal-500 to-emerald-400'
+                          }`}
+                          style={{
+                            width: `${Math.round(fishingPondHud.reelProgress * 100)}%`,
+                          }}
+                        />
+                        {/* Hook / Fish indicator icon along the track */}
+                        <div
+                          className="absolute top-0 bottom-0 w-3 -ml-1.5 rounded-full bg-white border-2 border-amber-400 shadow"
+                          style={{
+                            left: `${Math.round(fishingPondHud.reelProgress * 100)}%`,
+                          }}
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono-tabular">
+                        <span>Deep Pond (Escape)</span>
+                        <span className="text-teal-300 font-semibold">
+                          Tap [Space] Repeatedly!
+                        </span>
+                        <span>Pier (Catch)</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-300 leading-snug">
+                      {fishingPondHud.statusHint}
+                    </p>
+                  )}
+
+                  <div className="pt-1.5 border-t border-white/10 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        fishingPondRef.current?.cancelFishing();
+                        if (fishingPondRef.current) {
+                          setFishingPondHud({
+                            ...fishingPondRef.current.getHudState(),
+                          });
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-medium border border-white/15 transition-colors cursor-pointer"
+                    >
+                      [Esc] Cancel
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const ctrl = controllerRef.current;
+                        const pond = fishingPondRef.current;
+                        if (!ctrl || !pond) return;
+                        pond.handlePrimaryAction(
+                          ctrl.getPosition(),
+                          ambientSoundRef.current?.isMuted() ?? false,
+                        );
+                        setFishingPondHud({ ...pond.getHudState() });
+                      }}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        fishingPondHud.phase === 'BITE_REELING'
+                          ? 'bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 shadow-md'
+                          : 'bg-teal-500/25 hover:bg-teal-500/35 text-teal-200 border border-teal-400/40'
+                      }`}
+                    >
+                      {fishingPondHud.phase === 'BITE_REELING'
+                        ? 'Tap [Space] to Reel In!'
+                        : 'Jig Hook [Space]'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 3. CAUGHT_SHOWCASE Romantic Fish Keepsake Card: Docked Top-Right so Harsha & the leaping 3D fish on the pier stay completely visible */}
+            {fishingPondHud.phase === 'CAUGHT_SHOWCASE' &&
+              fishingPondHud.lastCatch && (
+                <div className="pointer-events-auto fixed top-5 right-6 z-30 w-88 max-w-[calc(100vw-3rem)]">
+                  <div className="flex flex-col gap-2 bg-slate-950/95 border border-amber-300/55 rounded-2xl p-4 text-white shadow-2xl">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-widest text-amber-300">
+                        <Sparkles className="w-3.5 h-3.5 text-teal-300 shrink-0" />
+                        <span>{fishingPondHud.lastCatch.rarity}</span>
+                      </div>
+                      <span className="font-mono-tabular text-[11px] text-teal-200">
+                        {fishingPondHud.discoveredFishIds.length}/
+                        {EMERALD_POND_FISH_VARIETIES.length}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-white/60 shrink-0"
+                        style={{
+                          backgroundColor:
+                            fishingPondHud.lastCatch.primaryColorHex,
+                        }}
+                      />
+                      <h2 className="font-display text-lg font-bold text-white">
+                        {fishingPondHud.lastCatch.name}
+                      </h2>
+                    </div>
+
+                    <span className="text-xs font-semibold text-teal-300">
+                      {fishingPondHud.lastCatch.keepsakeTitle}
+                    </span>
+
+                    <p className="text-xs leading-relaxed text-amber-100 font-serif italic">
+                      &ldquo;{fishingPondHud.lastCatch.keepsakeMessage}&rdquo;
+                    </p>
+
+                    <div className="rounded-lg bg-slate-900/85 border border-teal-400/25 px-2.5 py-1.5 text-[11px] text-slate-300">
+                      <span className="font-semibold text-amber-300">
+                        Caught at:{' '}
+                      </span>
+                      <span>{fishingPondHud.lastCatch.catchLocation}</span>
+                      <span className="block text-[10px] text-teal-300/90 mt-0.5">
+                        Now on display with its plaque in the Castle Aquarium
+                        Exhibit!
+                      </span>
+                    </div>
+
+                    {/* Collectible Variety Badges */}
+                    <div className="w-full pt-1.5 border-t border-white/10 flex flex-wrap items-center gap-1">
+                      {EMERALD_POND_FISH_VARIETIES.map((v) => {
+                        const isFound =
+                          fishingPondHud.discoveredFishIds.includes(v.id);
+                        return (
+                          <span
+                            key={v.id}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                              isFound
+                                ? 'bg-teal-950/90 text-teal-200 border-teal-400/45'
+                                : 'bg-slate-900/70 text-slate-500 border-white/10'
+                            }`}
+                          >
+                            {isFound ? v.name : '???'}
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    <div className="w-full pt-1.5 border-t border-white/10 flex items-center justify-between gap-1.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          fishingPondRef.current?.cancelFishing();
+                          if (fishingPondRef.current) {
+                            setFishingPondHud({
+                              ...fishingPondRef.current.getHudState(),
+                            });
+                          }
+                        }}
+                        className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 font-medium border border-white/15 transition-colors cursor-pointer"
+                      >
+                        [Esc] Done
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const startW = castleLocalToWorld(0.0, 2.2);
+                          const lookW = castleLocalToWorld(0.0, -6.5);
+                          const castleBaseY = getTerrainHeight(88.0, 18.0);
+                          handleTeleport(
+                            startW.x,
+                            startW.z,
+                            Math.atan2(
+                              lookW.x - startW.x,
+                              lookW.z - startW.z,
+                            ),
+                            castleBaseY - 4.5,
+                          );
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-teal-500/25 hover:bg-teal-500/40 text-teal-200 font-semibold border border-teal-400/40 transition-colors cursor-pointer"
+                      >
+                        Castle Aquarium
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ctrl = controllerRef.current;
+                          const pond = fishingPondRef.current;
+                          if (!ctrl || !pond) return;
+                          pond.handlePrimaryAction(
+                            ctrl.getPosition(),
+                            ambientSoundRef.current?.isMuted() ?? false,
+                          );
+                          setFishingPondHud({ ...pond.getHudState() });
+                        }}
+                        className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold transition-colors cursor-pointer"
+                      >
+                        [E] Cast Again
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+          </>
+        )}
+
       {/* Collapsible Bottom Control Dock (Zero Viewport Occlusion) */}
       {storyPhase === 'DREAM_WORLD' &&
         !isInMysteryCinematic &&
@@ -2570,6 +2969,36 @@ export default function App() {
                   <MapPin className="w-3.5 h-3.5 text-rose-400" />
                   <span>Vistas:</span>
                 </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleTeleport(
+                      EMERALD_POND_POS.x,
+                      EMERALD_POND_POS.z - 6.8,
+                      0,
+                    )
+                  }
+                  className="px-2.5 py-1 text-xs font-semibold rounded-md bg-teal-500/20 hover:bg-teal-500/35 text-teal-200 border border-teal-400/40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Fishing Pond (Foothills)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const startW = castleLocalToWorld(0.0, 2.2);
+                    const lookW = castleLocalToWorld(0.0, -6.5);
+                    const castleBaseY = getTerrainHeight(88.0, 18.0);
+                    handleTeleport(
+                      startW.x,
+                      startW.z,
+                      Math.atan2(lookW.x - startW.x, lookW.z - startW.z),
+                      castleBaseY - 4.5,
+                    );
+                  }}
+                  className="px-2.5 py-1 text-xs font-semibold rounded-md bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-200 border border-cyan-400/40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Castle Aquarium Exhibit
+                </button>
                 <button
                   type="button"
                   onClick={() =>
