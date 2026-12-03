@@ -45,6 +45,51 @@ export function createHeartlineChoreographyDirector(
 ): HeartlineChoreographyDirector {
   let audioCtx: AudioContext | null = null;
   let lastChainClickTime = 0;
+  let lastReefBubbleTime = 0;
+  let lastPlayedZone:
+    | 'none'
+    | 'summit'
+    | 'heart_loop'
+    | 'crystal_tunnel'
+    | 'underwater_reef' = 'none';
+
+  // Continuous Coaster Ride Sound Graph (active while isPlayerRiding is true)
+  let rideGraphReady = false;
+  let trackRumbleFilter: BiquadFilterNode | null = null;
+  let trackRumbleGain: GainNode | null = null;
+  let wheelHumOsc: OscillatorNode | null = null;
+  let wheelHumGain: GainNode | null = null;
+  let windRushFilter: BiquadFilterNode | null = null;
+  let windRushGain: GainNode | null = null;
+  let reefDroneOsc: OscillatorNode | null = null;
+  let reefDroneGain: GainNode | null = null;
+  let noiseSourceTrack: AudioBufferSourceNode | null = null;
+  let noiseSourceWind: AudioBufferSourceNode | null = null;
+
+  function createPinkNoiseBuffer(ctx: AudioContext, durationSec: number): AudioBuffer {
+    const bufferSize = Math.floor(ctx.sampleRate * durationSec);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const output = buffer.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let b4 = 0;
+    let b5 = 0;
+    let b6 = 0;
+    for (let i = 0; i < bufferSize; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      output[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.04;
+      b6 = white * 0.115926;
+    }
+    return buffer;
+  }
 
   function ensureAudioContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -60,6 +105,97 @@ export function createHeartlineChoreographyDirector(
     return audioCtx;
   }
 
+  function ensureRideSoundGraph(): AudioContext | null {
+    const ctx = ensureAudioContext();
+    if (!ctx) return null;
+    if (rideGraphReady) return ctx;
+
+    try {
+      const noiseBuf = createPinkNoiseBuffer(ctx, 4.0);
+      const now = ctx.currentTime;
+
+      // 1. Steel-Track & Urethane Wheel Rolling Rumble
+      const trackSrc = ctx.createBufferSource();
+      trackSrc.buffer = noiseBuf;
+      trackSrc.loop = true;
+
+      const tFilter = ctx.createBiquadFilter();
+      tFilter.type = 'bandpass';
+      tFilter.frequency.setValueAtTime(160, now);
+      tFilter.Q.setValueAtTime(1.3, now);
+
+      const tGain = ctx.createGain();
+      tGain.gain.setValueAtTime(0.0001, now);
+
+      trackSrc.connect(tFilter);
+      tFilter.connect(tGain);
+      tGain.connect(ctx.destination);
+      trackSrc.start(0);
+
+      // 2. Low Harmonic Rail Vibration Hum
+      const wOsc = ctx.createOscillator();
+      wOsc.type = 'sawtooth';
+      wOsc.frequency.setValueAtTime(65, now);
+
+      const wFilter = ctx.createBiquadFilter();
+      wFilter.type = 'lowpass';
+      wFilter.frequency.setValueAtTime(190, now);
+
+      const wGain = ctx.createGain();
+      wGain.gain.setValueAtTime(0.0001, now);
+
+      wOsc.connect(wFilter);
+      wFilter.connect(wGain);
+      wGain.connect(ctx.destination);
+      wOsc.start(0);
+
+      // 3. High-Speed Drop & Turn Aerodynamic Wind Rush
+      const windSrc = ctx.createBufferSource();
+      windSrc.buffer = noiseBuf;
+      windSrc.loop = true;
+
+      const wndFilter = ctx.createBiquadFilter();
+      wndFilter.type = 'bandpass';
+      wndFilter.frequency.setValueAtTime(520, now);
+      wndFilter.Q.setValueAtTime(0.95, now);
+
+      const wndGain = ctx.createGain();
+      wndGain.gain.setValueAtTime(0.0001, now);
+
+      windSrc.connect(wndFilter);
+      wndFilter.connect(wndGain);
+      wndGain.connect(ctx.destination);
+      windSrc.start(0, 1.7);
+
+      // 4. Underwater Coral Reef Sub-Aquatic Resonance Pad
+      const rOsc = ctx.createOscillator();
+      rOsc.type = 'sine';
+      rOsc.frequency.setValueAtTime(110, now);
+
+      const rGain = ctx.createGain();
+      rGain.gain.setValueAtTime(0.0001, now);
+
+      rOsc.connect(rGain);
+      rGain.connect(ctx.destination);
+      rOsc.start(0);
+
+      noiseSourceTrack = trackSrc;
+      trackRumbleFilter = tFilter;
+      trackRumbleGain = tGain;
+      wheelHumOsc = wOsc;
+      wheelHumGain = wGain;
+      noiseSourceWind = windSrc;
+      windRushFilter = wndFilter;
+      windRushGain = wndGain;
+      reefDroneOsc = rOsc;
+      reefDroneGain = rGain;
+      rideGraphReady = true;
+    } catch {
+      // Ignore Web Audio graph error
+    }
+    return ctx;
+  }
+
   function playTone(freq: number, duration: number, delaySec = 0, type: OscillatorType = 'sine', gainPeak = 0.08): void {
     const ctx = ensureAudioContext();
     if (!ctx) return;
@@ -70,6 +206,31 @@ export function createHeartlineChoreographyDirector(
     osc.frequency.setValueAtTime(freq, now);
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  function playFrequencySweep(
+    startFreq: number,
+    endFreq: number,
+    duration: number,
+    delaySec = 0,
+    type: OscillatorType = 'sine',
+    gainPeak = 0.05
+  ): void {
+    const ctx = ensureAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + delaySec;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), now + duration);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(gainPeak, now + Math.min(0.04, duration * 0.25));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -90,6 +251,7 @@ export function createHeartlineChoreographyDirector(
     // Double mechanical latch lock click at T+1.5s
     playTone(185, 0.07, 0.0, 'square', 0.07);
     playTone(260, 0.09, 0.08, 'triangle', 0.08);
+    playTone(420, 0.05, 0.14, 'sine', 0.06);
   }
 
   function playConsoleChime(): void {
@@ -99,9 +261,11 @@ export function createHeartlineChoreographyDirector(
   }
 
   function playBrakeReleaseHiss(): void {
-    // Low pneumatic release pulse at T+4.0s
+    // Low pneumatic release pulse + compressed air hiss at T+4.0s
+    ensureRideSoundGraph();
     playTone(110, 0.26, 0.0, 'sawtooth', 0.045);
     playTone(165, 0.22, 0.05, 'triangle', 0.05);
+    playFrequencySweep(680, 190, 0.32, 0.02, 'triangle', 0.04);
   }
 
   function playArrivalChime(): void {
@@ -109,6 +273,7 @@ export function createHeartlineChoreographyDirector(
     playTone(523.25, 0.5, 0.0, 'sine', 0.08);
     playTone(659.25, 0.55, 0.12, 'sine', 0.08);
     playTone(783.99, 0.65, 0.24, 'sine', 0.09);
+    playTone(1046.5, 0.85, 0.36, 'triangle', 0.08);
   }
 
   function processBoardingCues(cues: BoardingCueEvents): void {
@@ -126,6 +291,113 @@ export function createHeartlineChoreographyDirector(
     }
   }
 
+  function updateRideAudio(
+    elapsedTime: number,
+    leadU: number,
+    speed: number,
+    isPlayerRiding: boolean
+  ): void {
+    if (!isPlayerRiding) {
+      lastPlayedZone = 'none';
+      if (rideGraphReady && audioCtx && trackRumbleGain && wheelHumGain && windRushGain && reefDroneGain) {
+        const now = audioCtx.currentTime;
+        trackRumbleGain.gain.setTargetAtTime(0.0001, now, 0.18);
+        wheelHumGain.gain.setTargetAtTime(0.0001, now, 0.18);
+        windRushGain.gain.setTargetAtTime(0.0001, now, 0.18);
+        reefDroneGain.gain.setTargetAtTime(0.0001, now, 0.18);
+      }
+      return;
+    }
+
+    const ctx = ensureRideSoundGraph();
+    if (!ctx || !trackRumbleFilter || !trackRumbleGain || !wheelHumOsc || !wheelHumGain || !windRushFilter || !windRushGain || !reefDroneOsc || !reefDroneGain) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const normSpeed = THREE.MathUtils.clamp(speed / 24.0, 0.0, 1.0);
+    const inUnderwaterReef = leadU >= 0.565 && leadU <= 0.77;
+
+    // 1. Continuous Steel-Track Rolling Rumble & Wheel Roar (scales with speed)
+    const rumbleFreq = inUnderwaterReef
+      ? 110 + normSpeed * 140
+      : 135 + normSpeed * 260;
+    const rumbleGainVal = speed > 0.4 ? 0.03 + normSpeed * 0.14 : 0.0001;
+    trackRumbleFilter.frequency.setTargetAtTime(rumbleFreq, now, 0.08);
+    trackRumbleGain.gain.setTargetAtTime(rumbleGainVal, now, 0.08);
+
+    // 2. Low Rail Harmonic Vibration Hum
+    const railFreq = 52 + normSpeed * 95;
+    const railGainVal = speed > 0.4 ? 0.012 + normSpeed * 0.045 : 0.0001;
+    wheelHumOsc.frequency.setTargetAtTime(railFreq, now, 0.08);
+    wheelHumGain.gain.setTargetAtTime(railGainVal, now, 0.08);
+
+    // 3. High-Speed Drop & Banked-Turn Aerodynamic Wind Rush
+    const windFactor = THREE.MathUtils.clamp((speed - 5.5) / 18.0, 0.0, 1.0);
+    const windFreq = inUnderwaterReef
+      ? 280 + windFactor * 240
+      : 420 + windFactor * 780;
+    const windGainVal = windFactor > 0.02 ? windFactor * windFactor * 0.16 : 0.0001;
+    windRushFilter.frequency.setTargetAtTime(windFreq, now, 0.08);
+    windRushGain.gain.setTargetAtTime(windGainVal, now, 0.08);
+
+    // 4. Chain-Lift Anti-Rollback Dog Ratchet Clack-Clack (u = 0.09..0.215)
+    if (leadU >= 0.09 && leadU <= 0.215 && speed > 1.0) {
+      const clickInterval = THREE.MathUtils.clamp(0.95 / Math.max(2.0, speed), 0.12, 0.24);
+      if (elapsedTime - lastChainClickTime >= clickInterval) {
+        lastChainClickTime = elapsedTime;
+        // Authentic dual-transient metallic ratchet clack
+        playTone(480, 0.028, 0.0, 'square', 0.032);
+        playTone(920, 0.022, 0.012, 'triangle', 0.028);
+      }
+    }
+
+    // 5. Zone Signature Musical & Environmental Cues along the Track
+    if (leadU >= 0.216 && leadU <= 0.255 && lastPlayedZone !== 'summit') {
+      lastPlayedZone = 'summit';
+      // Summit "I LOVE YOU ❤️" Meadow Crest Euphoric Harp Arpeggio
+      playTone(523.25, 0.35, 0.0, 'triangle', 0.065);
+      playTone(659.25, 0.38, 0.08, 'triangle', 0.065);
+      playTone(783.99, 0.42, 0.16, 'sine', 0.07);
+      playTone(1046.5, 0.55, 0.24, 'sine', 0.075);
+    } else if (leadU >= 0.33 && leadU <= 0.38 && lastPlayedZone !== 'heart_loop') {
+      lastPlayedZone = 'heart_loop';
+      // Great Heart Loop Apex Soaring Shimmer
+      playFrequencySweep(392.0, 783.99, 0.48, 0.0, 'sine', 0.06);
+      playTone(987.77, 0.45, 0.14, 'triangle', 0.065);
+      playTone(1174.66, 0.55, 0.26, 'sine', 0.07);
+    } else if (leadU >= 0.522 && leadU <= 0.562 && lastPlayedZone !== 'crystal_tunnel') {
+      lastPlayedZone = 'crystal_tunnel';
+      // Gemstone Crystal Tunnel Crystalline Dive Cascade
+      const crystalNotes = [1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
+      for (let i = 0; i < crystalNotes.length; i++) {
+        playTone(crystalNotes[i], 0.28, i * 0.065, 'sine', 0.06);
+      }
+    } else if (inUnderwaterReef && lastPlayedZone !== 'underwater_reef') {
+      lastPlayedZone = 'underwater_reef';
+      // Plunge into Underwater Coral Reef Glider
+      playFrequencySweep(440, 130.81, 0.45, 0.0, 'sine', 0.07);
+    }
+
+    // 6. Underwater Coral Reef Sub-Aquatic Resonance & Bubbling Droplets (u = 0.565..0.77)
+    if (inUnderwaterReef) {
+      reefDroneOsc.frequency.setTargetAtTime(
+        130.81 + Math.sin(elapsedTime * 1.8) * 6.0,
+        now,
+        0.15
+      );
+      reefDroneGain.gain.setTargetAtTime(0.055, now, 0.15);
+
+      if (elapsedTime - lastReefBubbleTime >= 0.28) {
+        lastReefBubbleTime = elapsedTime;
+        const bubbleStart = 380 + ((Math.floor(elapsedTime * 17) % 7) * 85);
+        playFrequencySweep(bubbleStart, bubbleStart * 1.65, 0.11, 0.0, 'sine', 0.038);
+      }
+    } else {
+      reefDroneGain.gain.setTargetAtTime(0.0001, now, 0.2);
+    }
+  }
+
   function update(
     _dt: number,
     elapsedTime: number,
@@ -134,13 +406,8 @@ export function createHeartlineChoreographyDirector(
     isPlayerRiding: boolean,
     ticketConfirmed: boolean
   ): void {
-    // 1. Subtle chain-lift ratchet click cadence when player is climbing the 45m Lift Hill (u = 0.09..0.215)
-    if (isPlayerRiding && leadU >= 0.09 && leadU <= 0.215 && speed > 1.0) {
-      if (elapsedTime - lastChainClickTime > 0.22) {
-        lastChainClickTime = elapsedTime;
-        playTone(320, 0.035, 0, 'triangle', 0.025);
-      }
-    }
+    // 1. Update continuous rollercoaster ride soundscape & track zone cues
+    updateRideAudio(elapsedTime, leadU, speed, isPlayerRiding);
 
     // 2. Queue Garden Path & Lantern Glow (brightens when ticket is confirmed)
     const targetQueueEmissive = ticketConfirmed
@@ -234,6 +501,14 @@ export function createHeartlineChoreographyDirector(
   }
 
   function dispose(): void {
+    try {
+      noiseSourceTrack?.stop();
+      noiseSourceWind?.stop();
+      wheelHumOsc?.stop();
+      reefDroneOsc?.stop();
+    } catch {
+      // Ignore stop errors
+    }
     if (audioCtx && audioCtx.state !== 'closed') {
       audioCtx.close().catch(() => {});
       audioCtx = null;

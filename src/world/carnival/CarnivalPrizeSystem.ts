@@ -119,6 +119,155 @@ export const CARNIVAL_PRIZES: Record<string, CarnivalPrizeDefinition & PrizeCine
   },
 };
 
+export const CARNIVAL_PRIZE_COLLECTION_DETAILS: ReadonlyArray<{
+  id: keyof typeof CARNIVAL_PRIZES;
+  name: string;
+  category: string;
+  subtitle: string;
+  caption: string;
+  titleInscription: string;
+  message: string;
+  wonAtAttraction: string;
+  wonHabitatNote: string;
+  primaryColorHex: string;
+  accentColorHex: string;
+}> = [
+  {
+    ...CARNIVAL_PRIZES.paired_heart_charm,
+    id: 'paired_heart_charm',
+    wonAtAttraction: 'Romantic Midway • Heartshot Gallery',
+    wonHabitatNote:
+      'Won by pairing the glowing rose-gold hearts at the Heartshot booth in the Romantic Midway Carnival.',
+    primaryColorHex: '#fb7185',
+    accentColorHex: '#fde047',
+  },
+  {
+    ...CARNIVAL_PRIZES.twin_ring_charms,
+    id: 'twin_ring_charms',
+    wonAtAttraction: 'Romantic Midway • Ring Toss Booth',
+    wonHabitatNote:
+      'Won by landing golden rings onto the twin heart pedestals at the Ring Toss booth in the Romantic Midway Carnival.',
+    primaryColorHex: '#f472b6',
+    accentColorHex: '#fbbf24',
+  },
+  {
+    ...CARNIVAL_PRIZES.little_rose_token,
+    id: 'little_rose_token',
+    wonAtAttraction: 'Romantic Midway • Rose Knockdown Booth',
+    wonHabitatNote:
+      'Won by toppling the pyramid of painted rose pins at the Rose Knockdown booth in the Romantic Midway Carnival.',
+    primaryColorHex: '#e11d48',
+    accentColorHex: '#fef08a',
+  },
+  {
+    ...CARNIVAL_PRIZES.golden_star_token,
+    id: 'golden_star_token',
+    wonAtAttraction: 'Romantic Midway • Frog Launch Lily Pond',
+    wonHabitatNote:
+      'Won by launching the playful frog onto the floating golden lily pad in the Romantic Midway Carnival.',
+    primaryColorHex: '#34d399',
+    accentColorHex: '#fde047',
+  },
+  {
+    ...CARNIVAL_PRIZES.tiny_aurora_crystal,
+    id: 'tiny_aurora_crystal',
+    wonAtAttraction: 'Romantic Midway • Mystery Egg Capsule',
+    wonHabitatNote:
+      'Discovered inside a shimmering golden mystery capsule in the Romantic Midway Carnival.',
+    primaryColorHex: '#2dd4bf',
+    accentColorHex: '#a7f3d0',
+  },
+  {
+    ...CARNIVAL_PRIZES.mini_carousel_horse,
+    id: 'mini_carousel_horse',
+    wonAtAttraction: 'Romantic Midway • Grand Carousel Ride',
+    wonHabitatNote:
+      'Collected after riding the music-box Grand Carousel together under the starlight lanterns.',
+    primaryColorHex: '#f59e0b',
+    accentColorHex: '#fef3c7',
+  },
+  {
+    ...CARNIVAL_PRIZES.unfolding_sky_ticket,
+    id: 'unfolding_sky_ticket',
+    wonAtAttraction: 'Romantic Midway • Starlight Ferris Wheel',
+    wonHabitatNote:
+      'Collected at the summit of the Starlight Ferris Wheel overlooking the southern boardwalk.',
+    primaryColorHex: '#38bdf8',
+    accentColorHex: '#fde047',
+  },
+  {
+    ...CARNIVAL_PRIZES.little_glowing_flower,
+    id: 'little_glowing_flower',
+    wonAtAttraction: 'Romantic Midway • Quiet Garden Sanctuary',
+    wonHabitatNote:
+      'Gathered along the lantern-bloom path inside the Quiet Garden sanctuary of the Romantic Midway.',
+    primaryColorHex: '#c084fc',
+    accentColorHex: '#f9a8d4',
+  },
+];
+
+const COLLECTED_CARNIVAL_PRIZES_STORAGE_KEY =
+  'heart_island_collected_carnival_prizes_v1';
+const collectedCarnivalPrizeIdsSet = new Set<string>();
+const collectedCarnivalPrizeListeners = new Set<(ids: string[]) => void>();
+
+function loadPersistedCarnivalPrizes() {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(
+      COLLECTED_CARNIVAL_PRIZES_STORAGE_KEY,
+    );
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const id of parsed) {
+        if (typeof id === 'string' && id in CARNIVAL_PRIZES) {
+          collectedCarnivalPrizeIdsSet.add(id);
+        }
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+loadPersistedCarnivalPrizes();
+
+function notifyCollectedCarnivalPrizeListeners() {
+  const snapshot = Array.from(collectedCarnivalPrizeIdsSet);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(
+        COLLECTED_CARNIVAL_PRIZES_STORAGE_KEY,
+        JSON.stringify(snapshot),
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  collectedCarnivalPrizeListeners.forEach((cb) => cb(snapshot));
+}
+
+export function getCollectedCarnivalPrizeIds(): string[] {
+  return Array.from(collectedCarnivalPrizeIdsSet);
+}
+
+export function recordCollectedCarnivalPrizeId(prizeId: string): void {
+  if (!prizeId || !(prizeId in CARNIVAL_PRIZES)) return;
+  if (!collectedCarnivalPrizeIdsSet.has(prizeId)) {
+    collectedCarnivalPrizeIdsSet.add(prizeId);
+    notifyCollectedCarnivalPrizeListeners();
+  }
+}
+
+export function subscribeCollectedCarnivalPrizeIds(
+  listener: (ids: string[]) => void,
+): () => void {
+  collectedCarnivalPrizeListeners.add(listener);
+  return () => {
+    collectedCarnivalPrizeListeners.delete(listener);
+  };
+}
+
 export interface PrizeDisplayBoxInstance {
   group: THREE.Group;
   lidPivot: THREE.Group;

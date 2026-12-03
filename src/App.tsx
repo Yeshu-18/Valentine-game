@@ -1092,6 +1092,12 @@ export default function App() {
         if (hudFastTimer >= 0.1) {
           hudFastTimer = 0;
           const nextPriv = privateWorldController.getTelemetry();
+          ambientSoundRef.current?.setRegion(nextPriv.regionName, {
+            active: true,
+            isFlying: false,
+            isRidingCoaster: false,
+            speed: Math.hypot(privVel.x, privVel.z),
+          });
           const ps = nextPriv.proposalState;
           const tv = nextPriv.telescopeView;
           const privSig = [
@@ -1272,14 +1278,18 @@ export default function App() {
         if (hudMotionRef.current) {
           hudMotionRef.current.textContent = fast.statusLabel;
         }
-        ambientSoundRef.current?.setRegion(
-          playerController.getTelemetry().regionName,
-          {
-            active: true,
-            isFlying: fast.isFlyingOrMounting,
-            speed: fast.speed,
-          },
-        );
+        const inCastleBasement =
+          dreamCastle.nav.isInsideCastleBounds(fast.x, fast.z) &&
+          fast.y < dreamCastle.nav.baseY - 1.5;
+        const activeScenarioRegion = inCastleBasement
+          ? 'Royal Aquarium Exhibit & Secret Vault'
+          : playerController.getTelemetry().regionName;
+        ambientSoundRef.current?.setRegion(activeScenarioRegion, {
+          active: true,
+          isFlying: fast.isFlyingOrMounting,
+          isRidingCoaster: heartlinePrecinct.isRiding(),
+          speed: fast.speed,
+        });
 
         const nextChase = cuteAnimals.getChaseHudState();
         const chaseSig = [
@@ -1968,8 +1978,9 @@ export default function App() {
                 {telemetry.castleFountainCaption === 'I Love u Mandu 💕'
                   ? 'Starlight Orchid Conservatory • Yeshwanth & Harsha'
                   : telemetry.regionName === 'Royal Aquarium Exhibit' ||
-                      telemetry.castleFountainCaption.includes('Caught at:')
-                    ? 'Royal Aquarium Exhibit • Collected Fish Plaque'
+                      telemetry.castleFountainCaption.includes('Caught at:') ||
+                      telemetry.castleFountainCaption.includes('Not Yet')
+                    ? 'Royal Aquarium & Keepsake Hall • Exhibit Plaque'
                     : telemetry.regionName === 'Playful Brick District'
                       ? 'Playful Brick District • LEGO World Workshop'
                       : 'Crystal Lotus Fountain • Yeshwanth & Harsha'}

@@ -1780,6 +1780,217 @@ export function createMagicMysteryBoxSystem(): MagicMysteryBoxBundle {
   const GATE_SEAL_BREAK_END_TIME = 3.75;
   const GATE_SEQUENCE_DURATION = 6.8;
 
+  // Procedural Web Audio synthesizer for Mystery Box & Heavy Castle Gate Doors
+  let gateAudioCtx: AudioContext | null = null;
+  let playedBoxLidSound = false;
+  let playedGateKeyInsertSound = false;
+  let playedGateKeyTurnSound = false;
+  let playedGateSealBreakSound = false;
+  let playedGateHeavyCreakSound = false;
+  let playedGateFinalThudSound = false;
+
+  function getGateAudioCtx(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!gateAudioCtx) {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (Ctx) {
+        gateAudioCtx = new Ctx();
+      }
+    }
+    if (gateAudioCtx && gateAudioCtx.state === 'suspended') {
+      gateAudioCtx.resume().catch(() => {});
+    }
+    return gateAudioCtx;
+  }
+
+  function playBoxAwakenSound(): void {
+    const ctx = getGateAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [392.0, 493.88, 587.33, 783.99];
+    for (let i = 0; i < notes.length; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(notes[i], now + i * 0.14);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.14);
+      gain.gain.linearRampToValueAtTime(0.04, now + i * 0.14 + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.14 + 0.85);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.14);
+      osc.stop(now + i * 0.14 + 0.9);
+    }
+  }
+
+  function playBoxLidOpenSound(): void {
+    const ctx = getGateAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Brass heart latch unclick + wooden chest lid hinge creak + celestial key shimmer
+    const clickOsc = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    clickOsc.type = 'square';
+    clickOsc.frequency.setValueAtTime(640, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(980, now + 0.05);
+    clickGain.gain.setValueAtTime(0.001, now);
+    clickGain.gain.linearRampToValueAtTime(0.045, now + 0.008);
+    clickGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.07);
+    clickOsc.connect(clickGain);
+    clickGain.connect(ctx.destination);
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.08);
+
+    const creakOsc = ctx.createOscillator();
+    const creakGain = ctx.createGain();
+    creakOsc.type = 'triangle';
+    creakOsc.frequency.setValueAtTime(165, now + 0.06);
+    creakOsc.frequency.linearRampToValueAtTime(295, now + 0.65);
+    creakGain.gain.setValueAtTime(0.001, now + 0.06);
+    creakGain.gain.linearRampToValueAtTime(0.05, now + 0.18);
+    creakGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.85);
+    creakOsc.connect(creakGain);
+    creakGain.connect(ctx.destination);
+    creakOsc.start(now + 0.06);
+    creakOsc.stop(now + 0.9);
+  }
+
+  function playGateKeyInsertSound(): void {
+    const ctx = getGateAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Solid brass key sliding into the heart keyhole escutcheon
+    const slideOsc = ctx.createOscillator();
+    const slideGain = ctx.createGain();
+    slideOsc.type = 'triangle';
+    slideOsc.frequency.setValueAtTime(520, now);
+    slideOsc.frequency.exponentialRampToValueAtTime(880, now + 0.12);
+    slideGain.gain.setValueAtTime(0.001, now);
+    slideGain.gain.linearRampToValueAtTime(0.055, now + 0.02);
+    slideGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+    slideOsc.connect(slideGain);
+    slideGain.connect(ctx.destination);
+    slideOsc.start(now);
+    slideOsc.stop(now + 0.18);
+  }
+
+  function playGateKeyTurnAndDeadboltsSound(): void {
+    const ctx = getGateAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // 180° lock tumbler rotation clunk + twin heavy iron deadbolts sliding open
+    const lockOsc = ctx.createOscillator();
+    const lockGain = ctx.createGain();
+    lockOsc.type = 'square';
+    lockOsc.frequency.setValueAtTime(240, now);
+    lockOsc.frequency.exponentialRampToValueAtTime(145, now + 0.18);
+    lockGain.gain.setValueAtTime(0.001, now);
+    lockGain.gain.linearRampToValueAtTime(0.06, now + 0.025);
+    lockGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.22);
+    lockOsc.connect(lockGain);
+    lockGain.connect(ctx.destination);
+    lockOsc.start(now);
+    lockOsc.stop(now + 0.24);
+
+    // Deadbolt heavy iron slide (0.2s - 0.95s)
+    const boltOsc = ctx.createOscillator();
+    const boltFilter = ctx.createBiquadFilter();
+    const boltGain = ctx.createGain();
+    boltOsc.type = 'sawtooth';
+    boltOsc.frequency.setValueAtTime(98, now + 0.2);
+    boltOsc.frequency.linearRampToValueAtTime(72, now + 0.92);
+    boltFilter.type = 'lowpass';
+    boltFilter.frequency.setValueAtTime(360, now + 0.2);
+    boltGain.gain.setValueAtTime(0.001, now + 0.2);
+    boltGain.gain.linearRampToValueAtTime(0.075, now + 0.35);
+    boltGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.95);
+    boltOsc.connect(boltFilter);
+    boltFilter.connect(boltGain);
+    boltGain.connect(ctx.destination);
+    boltOsc.start(now + 0.2);
+    boltOsc.stop(now + 0.98);
+  }
+
+  function playGateSealBreakSound(): void {
+    const ctx = getGateAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Deep stone seal-break thud & masonry dust shudder
+    const thudOsc = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thudOsc.type = 'sine';
+    thudOsc.frequency.setValueAtTime(115, now);
+    thudOsc.frequency.exponentialRampToValueAtTime(42, now + 0.48);
+    thudGain.gain.setValueAtTime(0.001, now);
+    thudGain.gain.linearRampToValueAtTime(0.12, now + 0.03);
+    thudGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.55);
+    thudOsc.connect(thudGain);
+    thudGain.connect(ctx.destination);
+    thudOsc.start(now);
+    thudOsc.stop(now + 0.58);
+  }
+
+  function playHeavyCastleGateDoorCreakSound(): void {
+    const ctx = getGateAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Massive 2.5-second oak & wrought-iron castle door hinge creak + low stone grind
+    const creakOsc = ctx.createOscillator();
+    const subOsc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    creakOsc.type = 'sawtooth';
+    creakOsc.frequency.setValueAtTime(68, now);
+    creakOsc.frequency.linearRampToValueAtTime(148, now + 1.15);
+    creakOsc.frequency.linearRampToValueAtTime(96, now + 2.45);
+
+    subOsc.type = 'triangle';
+    subOsc.frequency.setValueAtTime(46, now);
+    subOsc.frequency.linearRampToValueAtTime(62, now + 2.3);
+
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(280, now);
+    filter.frequency.linearRampToValueAtTime(520, now + 1.25);
+    filter.Q.setValueAtTime(2.2, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.085, now + 0.35);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 2.55);
+
+    creakOsc.connect(filter);
+    subOsc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    creakOsc.start(now);
+    subOsc.start(now);
+    creakOsc.stop(now + 2.6);
+    subOsc.stop(now + 2.6);
+  }
+
+  function playHeavyCastleGateThudSound(): void {
+    const ctx = getGateAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Final heavy door-stop thud + triumphant Great Hall chord
+    const thudOsc = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thudOsc.type = 'sine';
+    thudOsc.frequency.setValueAtTime(92, now);
+    thudOsc.frequency.exponentialRampToValueAtTime(38, now + 0.42);
+    thudGain.gain.setValueAtTime(0.001, now);
+    thudGain.gain.linearRampToValueAtTime(0.11, now + 0.025);
+    thudGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.46);
+    thudOsc.connect(thudGain);
+    thudGain.connect(ctx.destination);
+    thudOsc.start(now);
+    thudOsc.stop(now + 0.5);
+  }
+
   const savedStartCamPos = new THREE.Vector3();
   const savedStartLookAt = new THREE.Vector3();
   const handLaunchStartPos = new THREE.Vector3();
@@ -2020,6 +2231,8 @@ export function createMagicMysteryBoxSystem(): MagicMysteryBoxBundle {
       boxDialogueStep = 0;
       boxStepTimer = 0;
       keyArcProgress = 0;
+      playedBoxLidSound = false;
+      playBoxAwakenSound();
 
       savedStartCamPos.copy(camera.position);
       const camDir = new THREE.Vector3();
@@ -2048,6 +2261,11 @@ export function createMagicMysteryBoxSystem(): MagicMysteryBoxBundle {
       gateDialogueActive = true;
       gateDialogueStep = 0;
       hasTriggeredUnsealDust = false;
+      playedGateKeyInsertSound = false;
+      playedGateKeyTurnSound = false;
+      playedGateSealBreakSound = false;
+      playedGateHeavyCreakSound = false;
+      playedGateFinalThudSound = false;
       masonryDustPool.resetPool();
       gateCenterBarrierCollider.radius = 0;
 
@@ -2211,6 +2429,10 @@ export function createMagicMysteryBoxSystem(): MagicMysteryBoxBundle {
 
           macroKeyLight.intensity = uRunes * 0.45;
         } else if (introT < 4.2) {
+          if (!playedBoxLidSound) {
+            playedBoxLidSound = true;
+            playBoxLidOpenSound();
+          }
           const uPhase2 = (introT - 1.8) / 2.4;
 
           const hoverBob = Math.sin(elapsedTime * 2.8) * 0.006;
@@ -2574,6 +2796,10 @@ export function createMagicMysteryBoxSystem(): MagicMysteryBoxBundle {
 
             // Crisp golden spark ring around the keyhole bezel as the key seats into the lock
             if (gt >= 1.55) {
+              if (!playedGateKeyInsertSound) {
+                playedGateKeyInsertSound = true;
+                playGateKeyInsertSound();
+              }
               const uSpark = smoothstep01((gt - 1.55) / 0.4);
               gateKeyInsertRingMesh.visible = true;
               const pulse = 1.0 + 0.18 * Math.sin(elapsedTime * 5.0);
@@ -2600,6 +2826,10 @@ export function createMagicMysteryBoxSystem(): MagicMysteryBoxBundle {
         // Doors STILL remain 100% CLOSED (0°) until key turn & unbolt finish!
         // --------------------------------------------------------------------
         else if (gt <= GATE_KEY_TURNED_UNSEAL_TIME) {
+          if (!playedGateKeyTurnSound) {
+            playedGateKeyTurnSound = true;
+            playGateKeyTurnAndDeadboltsSound();
+          }
           const stageT = gt - GATE_KEY_INSERTED_TIME; // 0.0 .. 1.0s
           gateUnlockKeyGroup.visible = true;
           gateUnlockKeyGroup.scale.setScalar(1.0);
@@ -2637,6 +2867,10 @@ export function createMagicMysteryBoxSystem(): MagicMysteryBoxBundle {
         // Key remains physically seated in the Left Door's Heart Lock Escutcheon!
         // --------------------------------------------------------------------
         else if (gt <= GATE_SEAL_BREAK_END_TIME) {
+          if (!playedGateSealBreakSound) {
+            playedGateSealBreakSound = true;
+            playGateSealBreakSound();
+          }
           const stageT = gt - GATE_KEY_TURNED_UNSEAL_TIME; // 0.0 .. 0.8s
           gateUnlockKeyGroup.visible = true;
           gateUnlockKeyGroup.scale.setScalar(1.0);
@@ -2679,6 +2913,10 @@ export function createMagicMysteryBoxSystem(): MagicMysteryBoxBundle {
         // Key remains seated in the Left Door's lock as the door swings open!
         // --------------------------------------------------------------------
         else {
+          if (!playedGateHeavyCreakSound) {
+            playedGateHeavyCreakSound = true;
+            playHeavyCastleGateDoorCreakSound();
+          }
           gateUnlockKeyGroup.visible = true;
           gateUnlockKeyGroup.scale.setScalar(1.0);
           gateUnlockKeyGroup.position.set(1.68, 2.165, 0.315);
@@ -2709,6 +2947,10 @@ export function createMagicMysteryBoxSystem(): MagicMysteryBoxBundle {
               Math.sin(elapsedTime * 29.0) * rumbleAmp * 0.6,
             );
           } else if (gt < 6.78) {
+            if (!playedGateFinalThudSound) {
+              playedGateFinalThudSound = true;
+              playHeavyCastleGateThudSound();
+            }
             // Final 0.035m thud impulse when the heavy doors hit their fully open stops
             const uThud = (gt - 6.25) / 0.53;
             const thudAmp =

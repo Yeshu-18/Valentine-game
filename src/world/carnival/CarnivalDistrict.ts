@@ -21,6 +21,10 @@ import {
 } from './CarnivalKeepsakeDisplay';
 import { createCarnivalLandmarks } from './CarnivalLandmarks';
 import {
+  getCollectedCarnivalPrizeIds,
+  recordCollectedCarnivalPrizeId,
+} from './CarnivalPrizeSystem';
+import {
   CARNIVAL_CENTER,
   CarnivalActiveOverlay,
   CarnivalCameraFocus,
@@ -88,7 +92,7 @@ export function createCarnivalDistrict(): CarnivalDistrictBundle {
   group.name = 'CarnivalDistrict_RomanticMidway';
 
   const colliders: CircleCollider[] = [];
-  const earnedPrizes = new Set<string>();
+  const earnedPrizes = new Set<string>(getCollectedCarnivalPrizeIds());
 
   // ==========================================================================
   // 1. WOODEN BOARDWALK PROMENADE & CENTRAL PLAZA HUB (InstancedMesh Planks)
@@ -613,6 +617,7 @@ export function createCarnivalDistrict(): CarnivalDistrictBundle {
       const { earnedPrizeId } = activeAttraction.skip();
       if (earnedPrizeId) {
         earnedPrizes.add(earnedPrizeId);
+        recordCollectedCarnivalPrizeId(earnedPrizeId);
       }
       activeAttraction = null;
     },
@@ -663,6 +668,7 @@ export function createCarnivalDistrict(): CarnivalDistrictBundle {
         const { newlyEarnedPrizeId } = attr.update(dt, elapsedTime, camera, keys);
         if (newlyEarnedPrizeId) {
           earnedPrizes.add(newlyEarnedPrizeId);
+          recordCollectedCarnivalPrizeId(newlyEarnedPrizeId);
         }
       }
 

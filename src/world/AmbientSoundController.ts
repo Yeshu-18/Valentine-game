@@ -5,6 +5,15 @@
  * `regionName` in telemetry.
  */
 
+export type AmbientMusicInstrument =
+  | 'celesta'
+  | 'harp'
+  | 'musicbox'
+  | 'pastoral'
+  | 'aquatic'
+  | 'mystic'
+  | 'coaster';
+
 export interface RegionAmbientProfile {
   id: string;
   soundscapeLabel: string;
@@ -26,12 +35,105 @@ export interface RegionAmbientProfile {
   birdFreqRangeHz: readonly [number, number];
   /** Bird call character style */
   birdStyle: 'meadow' | 'woodland' | 'waterside' | 'highland' | 'twilight';
+  /** Scenario background music instrument timbre */
+  musicInstrument: AmbientMusicInstrument;
+  /** Seconds between gentle melodic arpeggio notes */
+  musicTempoSec: number;
+  /** Warm background harmonic pad level (0..1) */
+  padGain: number;
+  /** Gentle melodic motif level (0..1) */
+  melodyGain: number;
+  /** 4-chord progression where each chord is [rootHz, thirdHz, fifthHz] */
+  chordProgression: readonly (readonly [number, number, number])[];
+  /** Scale notes (Hz) used for gentle procedural arpeggio motifs */
+  melodyScaleHz: readonly number[];
 }
+
+// Common musical chord progressions & scales for Heart Island districts
+const VALENTINE_NOCTURNE_CHORDS: readonly (readonly [number, number, number])[] = [
+  [261.63, 329.63, 392.0], // C major
+  [220.0, 261.63, 329.63], // A minor 7
+  [174.61, 220.0, 261.63], // F major 7
+  [196.0, 246.94, 293.66], // G6
+];
+const VALENTINE_NOCTURNE_SCALE = [
+  523.25, 587.33, 659.25, 783.99, 880.0, 987.77, 1046.5, 1174.66,
+];
+
+const CASTLE_ROYAL_CHORDS: readonly (readonly [number, number, number])[] = [
+  [293.66, 369.99, 440.0], // D major
+  [246.94, 293.66, 369.99], // B minor
+  [196.0, 246.94, 293.66], // G major
+  [220.0, 277.18, 329.63], // A major
+];
+const CASTLE_ROYAL_SCALE = [
+  587.33, 659.25, 739.99, 880.0, 987.77, 1108.73, 1174.66, 1318.51,
+];
+
+const AQUARIUM_UNDERWATER_CHORDS: readonly (readonly [number, number, number])[] = [
+  [155.56, 196.0, 233.08], // Eb major
+  [130.81, 155.56, 196.0], // C minor
+  [207.65, 261.63, 311.13], // Ab major 7
+  [174.61, 233.08, 261.63], // F7sus4
+];
+const AQUARIUM_UNDERWATER_SCALE = [
+  392.0, 466.16, 523.25, 587.33, 622.25, 783.99, 932.33, 1046.5,
+];
+
+const PASTORAL_FOOTHILLS_CHORDS: readonly (readonly [number, number, number])[] = [
+  [196.0, 246.94, 293.66], // G major
+  [261.63, 329.63, 392.0], // C add9
+  [164.81, 196.0, 246.94], // E minor 7
+  [293.66, 369.99, 440.0], // D6
+];
+const PASTORAL_FOOTHILLS_SCALE = [
+  392.0, 440.0, 493.88, 587.33, 659.25, 783.99, 880.0, 987.77,
+];
+
+const MYSTIC_FOREST_CHORDS: readonly (readonly [number, number, number])[] = [
+  [220.0, 261.63, 329.63], // A minor
+  [174.61, 220.0, 261.63], // F major 7
+  [293.66, 349.23, 440.0], // D minor 7
+  [164.81, 246.94, 329.63], // E5
+];
+const MYSTIC_FOREST_SCALE = [
+  440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66,
+];
+
+const WIZARDING_ENCHANTED_CHORDS: readonly (readonly [number, number, number])[] = [
+  [246.94, 293.66, 369.99], // B minor
+  [196.0, 246.94, 329.63], // G6
+  [220.0, 277.18, 329.63], // A major
+  [185.0, 233.08, 277.18], // F# major
+];
+const WIZARDING_ENCHANTED_SCALE = [
+  493.88, 587.33, 659.25, 739.99, 880.0, 987.77, 1108.73, 1318.51,
+];
+
+const CARNIVAL_WALTZ_CHORDS: readonly (readonly [number, number, number])[] = [
+  [174.61, 220.0, 261.63], // F major
+  [293.66, 349.23, 440.0], // D minor
+  [233.08, 293.66, 349.23], // Bb major
+  [261.63, 329.63, 392.0], // C major
+];
+const CARNIVAL_WALTZ_SCALE = [
+  523.25, 587.33, 698.46, 783.99, 880.0, 1046.5, 1174.66, 1396.91,
+];
+
+const HEARTLINE_COASTER_CHORDS: readonly (readonly [number, number, number])[] = [
+  [261.63, 329.63, 392.0], // C major
+  [196.0, 246.94, 293.66], // G major
+  [220.0, 261.63, 329.63], // A minor
+  [174.61, 220.0, 261.63], // F major
+];
+const HEARTLINE_COASTER_SCALE = [
+  523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51, 1567.98,
+];
 
 const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
   'Central Plaza': {
     id: 'central-plaza',
-    soundscapeLabel: 'Plaza Breeze & Garden Finches',
+    soundscapeLabel: 'Plaza Breeze, Garden Finches & Valentine Nocturne',
     windGain: 0.24,
     rustleGain: 0.28,
     windBaseCutoffHz: 340,
@@ -41,10 +143,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 5.0,
     birdFreqRangeHz: [2300, 3500],
     birdStyle: 'meadow',
+    musicInstrument: 'celesta',
+    musicTempoSec: 1.05,
+    padGain: 0.26,
+    melodyGain: 0.32,
+    chordProgression: VALENTINE_NOCTURNE_CHORDS,
+    melodyScaleHz: VALENTINE_NOCTURNE_SCALE,
   },
   'Aurora Lake Vista': {
     id: 'aurora-lake',
-    soundscapeLabel: 'Lakeside Breeze & Water Swallows',
+    soundscapeLabel: 'Lakeside Breeze, Water Swallows & Starlight Harp',
     windGain: 0.32,
     rustleGain: 0.34,
     windBaseCutoffHz: 390,
@@ -54,10 +162,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 4.8,
     birdFreqRangeHz: [2150, 3400],
     birdStyle: 'waterside',
+    musicInstrument: 'harp',
+    musicTempoSec: 1.15,
+    padGain: 0.28,
+    melodyGain: 0.34,
+    chordProgression: VALENTINE_NOCTURNE_CHORDS,
+    melodyScaleHz: VALENTINE_NOCTURNE_SCALE,
   },
   'Enchanted Ancient Realm': {
     id: 'ancient-realm',
-    soundscapeLabel: 'Highland Winds & Ridge Skylarks',
+    soundscapeLabel: 'Highland Winds, Skylarks & Enchanted Celesta',
     windGain: 0.46,
     rustleGain: 0.32,
     windBaseCutoffHz: 460,
@@ -67,10 +181,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 6.5,
     birdFreqRangeHz: [2400, 3700],
     birdStyle: 'highland',
+    musicInstrument: 'celesta',
+    musicTempoSec: 1.1,
+    padGain: 0.3,
+    melodyGain: 0.34,
+    chordProgression: WIZARDING_ENCHANTED_CHORDS,
+    melodyScaleHz: WIZARDING_ENCHANTED_SCALE,
   },
   'Castle Landing Terrace': {
     id: 'castle-terrace',
-    soundscapeLabel: 'Cliffside Draft & Distant Skylarks',
+    soundscapeLabel: 'Cliffside Draft, Distant Skylarks & Mystic Chimes',
     windGain: 0.48,
     rustleGain: 0.26,
     windBaseCutoffHz: 480,
@@ -80,10 +200,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 7.2,
     birdFreqRangeHz: [2350, 3600],
     birdStyle: 'highland',
+    musicInstrument: 'celesta',
+    musicTempoSec: 1.18,
+    padGain: 0.3,
+    melodyGain: 0.32,
+    chordProgression: WIZARDING_ENCHANTED_CHORDS,
+    melodyScaleHz: WIZARDING_ENCHANTED_SCALE,
   },
   'The Great Hall of Harsha': {
     id: 'great-hall',
-    soundscapeLabel: 'Soft Atrium Draft & Distant Courtyard Birds',
+    soundscapeLabel: 'Candlelit Great Hall Celesta & Enchanted Harp Score',
     windGain: 0.14,
     rustleGain: 0.08,
     windBaseCutoffHz: 240,
@@ -93,10 +219,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 9.5,
     birdFreqRangeHz: [2000, 2900],
     birdStyle: 'meadow',
+    musicInstrument: 'celesta',
+    musicTempoSec: 0.95,
+    padGain: 0.34,
+    melodyGain: 0.38,
+    chordProgression: WIZARDING_ENCHANTED_CHORDS,
+    melodyScaleHz: WIZARDING_ENCHANTED_SCALE,
   },
   'Cathedral Library & Restricted Section': {
     id: 'wizarding-library',
-    soundscapeLabel: 'Hushed Casement Breeze & Distant Songbirds',
+    soundscapeLabel: 'Hushed Casement Breeze & Ancient Tome Harp',
     windGain: 0.12,
     rustleGain: 0.07,
     windBaseCutoffHz: 220,
@@ -106,10 +238,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 10.0,
     birdFreqRangeHz: [1950, 2800],
     birdStyle: 'meadow',
+    musicInstrument: 'harp',
+    musicTempoSec: 1.25,
+    padGain: 0.32,
+    melodyGain: 0.34,
+    chordProgression: WIZARDING_ENCHANTED_CHORDS,
+    melodyScaleHz: WIZARDING_ENCHANTED_SCALE,
   },
   'Potions Apothecary & Patronus Circle': {
     id: 'wizarding-potions',
-    soundscapeLabel: 'Sanctuary Draft & Whispering Leaves',
+    soundscapeLabel: 'Patronus Sanctuary Pad & Crystalline Celesta',
     windGain: 0.13,
     rustleGain: 0.09,
     windBaseCutoffHz: 230,
@@ -119,10 +257,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 9.8,
     birdFreqRangeHz: [1950, 2850],
     birdStyle: 'woodland',
+    musicInstrument: 'celesta',
+    musicTempoSec: 1.05,
+    padGain: 0.34,
+    melodyGain: 0.36,
+    chordProgression: WIZARDING_ENCHANTED_CHORDS,
+    melodyScaleHz: WIZARDING_ENCHANTED_SCALE,
   },
   'Enchanted Conservatory & Frog Pond': {
     id: 'wizarding-conservatory',
-    soundscapeLabel: 'Botanical Rustle & Greenhouse Songbirds',
+    soundscapeLabel: 'Botanical Rustle, Songbirds & Glasshouse Harp',
     windGain: 0.2,
     rustleGain: 0.42,
     windBaseCutoffHz: 310,
@@ -132,10 +276,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 3.8,
     birdFreqRangeHz: [2250, 3650],
     birdStyle: 'woodland',
+    musicInstrument: 'harp',
+    musicTempoSec: 1.0,
+    padGain: 0.28,
+    melodyGain: 0.35,
+    chordProgression: PASTORAL_FOOTHILLS_CHORDS,
+    melodyScaleHz: PASTORAL_FOOTHILLS_SCALE,
   },
   'Enchanted Topiary Garden': {
     id: 'topiary-garden',
-    soundscapeLabel: 'Topiary Leaf Rustle & Garden Warblers',
+    soundscapeLabel: 'Topiary Leaf Rustle, Warblers & Garden Harp',
     windGain: 0.26,
     rustleGain: 0.48,
     windBaseCutoffHz: 340,
@@ -145,10 +295,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 3.4,
     birdFreqRangeHz: [2300, 3750],
     birdStyle: 'meadow',
+    musicInstrument: 'harp',
+    musicTempoSec: 0.98,
+    padGain: 0.26,
+    melodyGain: 0.34,
+    chordProgression: CASTLE_ROYAL_CHORDS,
+    melodyScaleHz: CASTLE_ROYAL_SCALE,
   },
   'Overgrown Garden Edge': {
     id: 'overgrown-garden',
-    soundscapeLabel: 'Wild Thicket Rustle & Woodland Thrushes',
+    soundscapeLabel: 'Wild Thicket Rustle, Woodland Thrushes & Mystic Flute',
     windGain: 0.3,
     rustleGain: 0.52,
     windBaseCutoffHz: 360,
@@ -158,10 +314,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 3.6,
     birdFreqRangeHz: [1950, 3450],
     birdStyle: 'woodland',
+    musicInstrument: 'mystic',
+    musicTempoSec: 1.15,
+    padGain: 0.28,
+    melodyGain: 0.32,
+    chordProgression: MYSTIC_FOREST_CHORDS,
+    melodyScaleHz: MYSTIC_FOREST_SCALE,
   },
   'The Ancient Forest': {
     id: 'ancient-forest',
-    soundscapeLabel: 'Deep Canopy Rustling & Forest Songbirds',
+    soundscapeLabel: 'Deep Canopy Rustling, Forest Songbirds & Woodland Score',
     windGain: 0.34,
     rustleGain: 0.58,
     windBaseCutoffHz: 330,
@@ -171,10 +333,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 3.1,
     birdFreqRangeHz: [1850, 3350],
     birdStyle: 'woodland',
+    musicInstrument: 'mystic',
+    musicTempoSec: 1.22,
+    padGain: 0.3,
+    melodyGain: 0.34,
+    chordProgression: MYSTIC_FOREST_CHORDS,
+    melodyScaleHz: MYSTIC_FOREST_SCALE,
   },
   'The Giant Ancient Tree': {
     id: 'giant-ancient-tree',
-    soundscapeLabel: 'Ancient Bough Whisper & Sanctuary Robins',
+    soundscapeLabel: 'Ancient Bough Whisper, Robins & Sacred Heartwood Pad',
     windGain: 0.32,
     rustleGain: 0.62,
     windBaseCutoffHz: 315,
@@ -184,10 +352,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 2.9,
     birdFreqRangeHz: [1800, 3300],
     birdStyle: 'woodland',
+    musicInstrument: 'mystic',
+    musicTempoSec: 1.28,
+    padGain: 0.34,
+    melodyGain: 0.36,
+    chordProgression: MYSTIC_FOREST_CHORDS,
+    melodyScaleHz: MYSTIC_FOREST_SCALE,
   },
   'The Hidden Northern Forest': {
     id: 'northern-forest',
-    soundscapeLabel: 'Sun-Dappled Pines & Northern Songbirds',
+    soundscapeLabel: 'Sun-Dappled Pines, Northern Songbirds & Forest Harp',
     windGain: 0.36,
     rustleGain: 0.56,
     windBaseCutoffHz: 350,
@@ -197,10 +371,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 3.2,
     birdFreqRangeHz: [1950, 3500],
     birdStyle: 'woodland',
+    musicInstrument: 'mystic',
+    musicTempoSec: 1.2,
+    padGain: 0.28,
+    melodyGain: 0.32,
+    chordProgression: MYSTIC_FOREST_CHORDS,
+    melodyScaleHz: MYSTIC_FOREST_SCALE,
   },
   'Mirror Lake Cove': {
     id: 'mirror-lake-cove',
-    soundscapeLabel: 'Tranquil Cove Breeze & Water Warblers',
+    soundscapeLabel: 'Tranquil Cove Breeze, Water Warblers & Crystal Reflections',
     windGain: 0.26,
     rustleGain: 0.44,
     windBaseCutoffHz: 325,
@@ -210,10 +390,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 3.7,
     birdFreqRangeHz: [2050, 3450],
     birdStyle: 'waterside',
+    musicInstrument: 'aquatic',
+    musicTempoSec: 1.18,
+    padGain: 0.3,
+    melodyGain: 0.35,
+    chordProgression: AQUARIUM_UNDERWATER_CHORDS,
+    melodyScaleHz: AQUARIUM_UNDERWATER_SCALE,
   },
   'The Hidden Spring': {
     id: 'hidden-spring',
-    soundscapeLabel: 'Hollow Whisper & Springtime Nightingales',
+    soundscapeLabel: 'Hollow Whisper, Nightingales & Springtime Droplets',
     windGain: 0.22,
     rustleGain: 0.46,
     windBaseCutoffHz: 295,
@@ -223,10 +409,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 3.0,
     birdFreqRangeHz: [2100, 3600],
     birdStyle: 'waterside',
+    musicInstrument: 'aquatic',
+    musicTempoSec: 1.1,
+    padGain: 0.3,
+    melodyGain: 0.36,
+    chordProgression: AQUARIUM_UNDERWATER_CHORDS,
+    melodyScaleHz: AQUARIUM_UNDERWATER_SCALE,
   },
   'The Heartwood Sanctuary': {
     id: 'heartwood-sanctuary',
-    soundscapeLabel: 'Sacred Heartwood Leaves & Harmony Birds',
+    soundscapeLabel: 'Sacred Heartwood Leaves, Harmony Birds & Sanctuary Score',
     windGain: 0.28,
     rustleGain: 0.6,
     windBaseCutoffHz: 310,
@@ -236,10 +428,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 2.8,
     birdFreqRangeHz: [1900, 3550],
     birdStyle: 'woodland',
+    musicInstrument: 'mystic',
+    musicTempoSec: 1.25,
+    padGain: 0.34,
+    melodyGain: 0.38,
+    chordProgression: MYSTIC_FOREST_CHORDS,
+    melodyScaleHz: MYSTIC_FOREST_SCALE,
   },
   'Playful Brick District': {
     id: 'brick-valley',
-    soundscapeLabel: 'Valley Breeze & Cheerful Meadow Sparrows',
+    soundscapeLabel: 'Valley Breeze, Meadow Sparrows & Playful Music Box',
     windGain: 0.28,
     rustleGain: 0.3,
     windBaseCutoffHz: 360,
@@ -249,10 +447,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 4.5,
     birdFreqRangeHz: [2400, 3680],
     birdStyle: 'meadow',
+    musicInstrument: 'musicbox',
+    musicTempoSec: 0.78,
+    padGain: 0.24,
+    melodyGain: 0.34,
+    chordProgression: CARNIVAL_WALTZ_CHORDS,
+    melodyScaleHz: CARNIVAL_WALTZ_SCALE,
   },
   'Heartline — The Sky of Our Dreams': {
     id: 'heartline-precinct',
-    soundscapeLabel: 'Lagoon Skywalk Breeze & Botanical Finches',
+    soundscapeLabel: 'Lagoon Skywalk Breeze & Euphoric Coaster Synth-Harp',
     windGain: 0.42,
     rustleGain: 0.38,
     windBaseCutoffHz: 430,
@@ -262,10 +466,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 4.4,
     birdFreqRangeHz: [2350, 3650],
     birdStyle: 'highland',
+    musicInstrument: 'coaster',
+    musicTempoSec: 0.72,
+    padGain: 0.32,
+    melodyGain: 0.38,
+    chordProgression: HEARTLINE_COASTER_CHORDS,
+    melodyScaleHz: HEARTLINE_COASTER_SCALE,
   },
   'Pastel Dreamscape': {
     id: 'pastel-dreamscape',
-    soundscapeLabel: 'Rose Boulevard Breeze & Couture Garden Birds',
+    soundscapeLabel: 'Rose Boulevard Breeze & Royal Chamber Harp',
     windGain: 0.25,
     rustleGain: 0.36,
     windBaseCutoffHz: 335,
@@ -275,23 +485,54 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 4.0,
     birdFreqRangeHz: [2350, 3700],
     birdStyle: 'meadow',
+    musicInstrument: 'harp',
+    musicTempoSec: 0.92,
+    padGain: 0.3,
+    melodyGain: 0.36,
+    chordProgression: CASTLE_ROYAL_CHORDS,
+    melodyScaleHz: CASTLE_ROYAL_SCALE,
   },
   'Pastel Dream Castle': {
     id: 'pastel-dream-castle',
-    soundscapeLabel: 'Palace Garden Breeze & Rose Finches',
-    windGain: 0.22,
-    rustleGain: 0.38,
-    windBaseCutoffHz: 320,
-    rustleCenterHz: 1540,
-    birdGain: 0.5,
-    chirpIntervalMinSec: 1.9,
-    chirpIntervalMaxSec: 4.2,
+    soundscapeLabel: 'Royal Palace Celesta & Romantic Chamber Harp Score',
+    windGain: 0.16,
+    rustleGain: 0.22,
+    windBaseCutoffHz: 290,
+    rustleCenterHz: 1420,
+    birdGain: 0.32,
+    chirpIntervalMinSec: 2.4,
+    chirpIntervalMaxSec: 5.2,
     birdFreqRangeHz: [2300, 3650],
     birdStyle: 'meadow',
+    musicInstrument: 'harp',
+    musicTempoSec: 0.88,
+    padGain: 0.34,
+    melodyGain: 0.4,
+    chordProgression: CASTLE_ROYAL_CHORDS,
+    melodyScaleHz: CASTLE_ROYAL_SCALE,
+  },
+  'Royal Aquarium Exhibit & Secret Vault': {
+    id: 'royal-aquarium-vault',
+    soundscapeLabel: 'Sub-Aquatic Crystal Resonance & Coral Reef Marimba',
+    windGain: 0.18,
+    rustleGain: 0.06,
+    windBaseCutoffHz: 195,
+    rustleCenterHz: 680,
+    birdGain: 0.0,
+    chirpIntervalMinSec: 10.0,
+    chirpIntervalMaxSec: 20.0,
+    birdFreqRangeHz: [1800, 2400],
+    birdStyle: 'waterside',
+    musicInstrument: 'aquatic',
+    musicTempoSec: 0.95,
+    padGain: 0.38,
+    melodyGain: 0.42,
+    chordProgression: AQUARIUM_UNDERWATER_CHORDS,
+    melodyScaleHz: AQUARIUM_UNDERWATER_SCALE,
   },
   'Romantic Midway': {
     id: 'romantic-midway',
-    soundscapeLabel: 'Boardwalk Coastal Breeze & Shore Birds',
+    soundscapeLabel: 'Boardwalk Breeze, Shore Birds & Fairground Waltz Music Box',
     windGain: 0.34,
     rustleGain: 0.3,
     windBaseCutoffHz: 390,
@@ -301,10 +542,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 5.2,
     birdFreqRangeHz: [2100, 3350],
     birdStyle: 'waterside',
+    musicInstrument: 'musicbox',
+    musicTempoSec: 0.74,
+    padGain: 0.28,
+    melodyGain: 0.38,
+    chordProgression: CARNIVAL_WALTZ_CHORDS,
+    melodyScaleHz: CARNIVAL_WALTZ_SCALE,
   },
   'The Special Gate Threshold': {
     id: 'special-gate',
-    soundscapeLabel: 'Southern Cape Wind & Twilight Songbirds',
+    soundscapeLabel: 'Southern Cape Wind, Twilight Songbirds & Promise Nocturne',
     windGain: 0.4,
     rustleGain: 0.36,
     windBaseCutoffHz: 410,
@@ -314,10 +561,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 4.9,
     birdFreqRangeHz: [2050, 3300],
     birdStyle: 'twilight',
+    musicInstrument: 'celesta',
+    musicTempoSec: 1.15,
+    padGain: 0.32,
+    melodyGain: 0.36,
+    chordProgression: VALENTINE_NOCTURNE_CHORDS,
+    melodyScaleHz: VALENTINE_NOCTURNE_SCALE,
   },
   'Golden Shoreline': {
     id: 'golden-shoreline',
-    soundscapeLabel: 'Coastal Wind & Shoreline Swallows',
+    soundscapeLabel: 'Coastal Wind, Shoreline Swallows & Horizon Harp',
     windGain: 0.44,
     rustleGain: 0.32,
     windBaseCutoffHz: 440,
@@ -327,10 +580,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 5.4,
     birdFreqRangeHz: [2000, 3250],
     birdStyle: 'waterside',
+    musicInstrument: 'harp',
+    musicTempoSec: 1.12,
+    padGain: 0.26,
+    melodyGain: 0.32,
+    chordProgression: PASTORAL_FOOTHILLS_CHORDS,
+    melodyScaleHz: PASTORAL_FOOTHILLS_SCALE,
   },
   'Emerald Foothills': {
     id: 'emerald-foothills',
-    soundscapeLabel: 'Foothill Grass Rustle & Meadow Songbirds',
+    soundscapeLabel: 'Foothill Grass Rustle, Songbirds & Pastoral Acoustic Pluck',
     windGain: 0.34,
     rustleGain: 0.48,
     windBaseCutoffHz: 370,
@@ -340,10 +599,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 3.6,
     birdFreqRangeHz: [2150, 3550],
     birdStyle: 'meadow',
+    musicInstrument: 'pastoral',
+    musicTempoSec: 0.92,
+    padGain: 0.28,
+    melodyGain: 0.36,
+    chordProgression: PASTORAL_FOOTHILLS_CHORDS,
+    melodyScaleHz: PASTORAL_FOOTHILLS_SCALE,
   },
   'Stargazing Deck': {
     id: 'stargazing-deck',
-    soundscapeLabel: 'Moonlit Sanctuary Breeze & Twilight Nightingales',
+    soundscapeLabel: 'Moonlit Sanctuary Breeze, Nightingales & Constellation Celesta',
     windGain: 0.24,
     rustleGain: 0.36,
     windBaseCutoffHz: 310,
@@ -353,10 +618,16 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 5.2,
     birdFreqRangeHz: [1950, 3250],
     birdStyle: 'twilight',
+    musicInstrument: 'celesta',
+    musicTempoSec: 1.15,
+    padGain: 0.34,
+    melodyGain: 0.38,
+    chordProgression: VALENTINE_NOCTURNE_CHORDS,
+    melodyScaleHz: VALENTINE_NOCTURNE_SCALE,
   },
   'Proposal Garden': {
     id: 'proposal-garden',
-    soundscapeLabel: 'Blossom Meadow Rustle & Starlight Nightingales',
+    soundscapeLabel: 'Blossom Meadow Rustle, Nightingales & Eternal Love Score',
     windGain: 0.22,
     rustleGain: 0.45,
     windBaseCutoffHz: 295,
@@ -366,6 +637,12 @@ const REGION_AMBIENT_PROFILES: Record<string, RegionAmbientProfile> = {
     chirpIntervalMaxSec: 4.4,
     birdFreqRangeHz: [2050, 3400],
     birdStyle: 'twilight',
+    musicInstrument: 'harp',
+    musicTempoSec: 1.05,
+    padGain: 0.36,
+    melodyGain: 0.42,
+    chordProgression: VALENTINE_NOCTURNE_CHORDS,
+    melodyScaleHz: VALENTINE_NOCTURNE_SCALE,
   },
 };
 
@@ -381,6 +658,14 @@ export function resolveRegionAmbientProfile(
   }
 
   const lower = trimmed.toLowerCase();
+  if (
+    lower.includes('aquarium') ||
+    lower.includes('vault') ||
+    lower.includes('basement') ||
+    lower.includes('keepsake hall')
+  ) {
+    return REGION_AMBIENT_PROFILES['Royal Aquarium Exhibit & Secret Vault'];
+  }
   if (
     lower.includes('forest') ||
     lower.includes('tree') ||
@@ -401,12 +686,10 @@ export function resolveRegionAmbientProfile(
   if (lower.includes('stargazing')) {
     return REGION_AMBIENT_PROFILES['Stargazing Deck'];
   }
-  if (
-    lower.includes('lake') ||
-    lower.includes('spring') ||
-    lower.includes('cove') ||
-    lower.includes('shore')
-  ) {
+  if (lower.includes('spring') || lower.includes('cove')) {
+    return REGION_AMBIENT_PROFILES['Mirror Lake Cove'];
+  }
+  if (lower.includes('lake') || lower.includes('shore')) {
     return REGION_AMBIENT_PROFILES['Aurora Lake Vista'];
   }
   if (lower.includes('heartline') || lower.includes('coaster')) {
@@ -428,6 +711,9 @@ export function resolveRegionAmbientProfile(
   if (lower.includes('realm') || lower.includes('terrace')) {
     return REGION_AMBIENT_PROFILES['Enchanted Ancient Realm'];
   }
+  if (lower.includes('foothill') || lower.includes('pond')) {
+    return REGION_AMBIENT_PROFILES['Emerald Foothills'];
+  }
 
   return DEFAULT_AMBIENT_PROFILE;
 }
@@ -442,16 +728,27 @@ export class AmbientSoundController {
   private noiseSourceWind: AudioBufferSourceNode | null = null;
   private noiseSourceRustle: AudioBufferSourceNode | null = null;
 
+  // Scenario Background Musical Score Nodes (Warm Harmonic Pad + Arpeggiator)
+  private padOscRoot: OscillatorNode | null = null;
+  private padOscFifth: OscillatorNode | null = null;
+  private padFilter: BiquadFilterNode | null = null;
+  private padGainNode: GainNode | null = null;
+
   private currentRegionName = 'Central Plaza';
   private currentProfile: RegionAmbientProfile =
     REGION_AMBIENT_PROFILES['Central Plaza'];
   private isMutedState = false;
   private isSceneActive = true;
   private isFlyingState = false;
+  private isRidingCoasterState = false;
   private currentSpeed = 0;
 
   private timerId: number | null = null;
   private nextChirpTimeSec = 0;
+  private nextMusicNoteTimeSec = 0.4;
+  private musicStepIndex = 0;
+  private chordIndex = 0;
+  private lastChordChangeTimeSec = 0;
   private elapsedSec = 0;
   private isDisposed = false;
 
@@ -477,7 +774,7 @@ export class AmbientSoundController {
         passive: true,
       });
 
-      // Periodic 120ms modulation & bird-call scheduler loop
+      // Periodic 120ms modulation, background score & bird-call scheduler loop
       this.timerId = window.setInterval(() => {
         this.tick(0.12);
       }, 120);
@@ -532,7 +829,7 @@ export class AmbientSoundController {
 
       const master = ctx.createGain();
       master.gain.setValueAtTime(
-        this.isMutedState || !this.isSceneActive ? 0.0001 : 0.14,
+        this.isMutedState || !this.isSceneActive ? 0.0001 : 0.15,
         ctx.currentTime,
       );
       master.connect(ctx.destination);
@@ -596,12 +893,53 @@ export class AmbientSoundController {
       this.rustleFilter = rustleFilter;
       this.rustleGainNode = rustleGain;
 
+      // 3. Continuous Warm Scenario Harmonic Pad (Root + Fifth through lowpass filter)
+      const initialChord = this.currentProfile.chordProgression[0] ?? [
+        261.63,
+        329.63,
+        392.0,
+      ];
+      const padFilter = ctx.createBiquadFilter();
+      padFilter.type = 'lowpass';
+      padFilter.frequency.setValueAtTime(620, ctx.currentTime);
+      padFilter.Q.setValueAtTime(0.7, ctx.currentTime);
+
+      const padGain = ctx.createGain();
+      padGain.gain.setValueAtTime(
+        this.currentProfile.padGain * 0.085,
+        ctx.currentTime,
+      );
+
+      const padRoot = ctx.createOscillator();
+      padRoot.type = 'sine';
+      padRoot.frequency.setValueAtTime(initialChord[0] * 0.5, ctx.currentTime);
+
+      const padFifth = ctx.createOscillator();
+      padFifth.type = 'triangle';
+      padFifth.frequency.setValueAtTime(initialChord[2] * 0.5, ctx.currentTime);
+      padFifth.detune.setValueAtTime(4, ctx.currentTime);
+
+      padRoot.connect(padFilter);
+      padFifth.connect(padFilter);
+      padFilter.connect(padGain);
+      padGain.connect(master);
+
+      padRoot.start(0);
+      padFifth.start(0);
+
+      this.padOscRoot = padRoot;
+      this.padOscFifth = padFifth;
+      this.padFilter = padFilter;
+      this.padGainNode = padGain;
+
       this.nextChirpTimeSec =
         this.elapsedSec +
         this.randomRange(
           this.currentProfile.chirpIntervalMinSec,
           this.currentProfile.chirpIntervalMaxSec,
         );
+      this.nextMusicNoteTimeSec = this.elapsedSec + 0.35;
+      this.lastChordChangeTimeSec = this.elapsedSec;
 
       return ctx;
     } catch {
@@ -614,18 +952,22 @@ export class AmbientSoundController {
   }
 
   /**
-   * Updates the active region and optional player movement state.
+   * Updates the active region and optional player movement/scenario state.
    */
   public setRegion(
     regionName: string,
     options?: {
       isFlying?: boolean;
+      isRidingCoaster?: boolean;
       speed?: number;
       active?: boolean;
     },
   ): void {
     if (options?.isFlying !== undefined) {
       this.isFlyingState = options.isFlying;
+    }
+    if (options?.isRidingCoaster !== undefined) {
+      this.isRidingCoasterState = options.isRidingCoaster;
     }
     if (options?.speed !== undefined) {
       this.currentSpeed = options.speed;
@@ -635,9 +977,32 @@ export class AmbientSoundController {
       this.updateMasterGainTarget();
     }
 
-    if (regionName && regionName !== this.currentRegionName) {
-      this.currentRegionName = regionName;
-      this.currentProfile = resolveRegionAmbientProfile(regionName);
+    const effectiveRegionName = this.isRidingCoasterState
+      ? 'Heartline — The Sky of Our Dreams'
+      : regionName;
+
+    if (
+      effectiveRegionName &&
+      effectiveRegionName !== this.currentRegionName
+    ) {
+      this.currentRegionName = effectiveRegionName;
+      this.currentProfile = resolveRegionAmbientProfile(effectiveRegionName);
+      this.chordIndex = 0;
+      this.musicStepIndex = 0;
+
+      // Promptly transition harmonic pad to the new region's chord
+      if (this.ctx && this.padOscRoot && this.padOscFifth) {
+        const now = this.ctx.currentTime;
+        const chord = this.currentProfile.chordProgression[0];
+        if (chord) {
+          this.padOscRoot.frequency.setTargetAtTime(chord[0] * 0.5, now, 0.45);
+          this.padOscFifth.frequency.setTargetAtTime(chord[2] * 0.5, now, 0.45);
+        }
+      }
+
+      if (this.nextMusicNoteTimeSec - this.elapsedSec > 0.45) {
+        this.nextMusicNoteTimeSec = this.elapsedSec + 0.25;
+      }
 
       // Reschedule next bird chirp promptly when entering a lush bird region
       const maxWait = this.currentProfile.chirpIntervalMaxSec;
@@ -653,7 +1018,7 @@ export class AmbientSoundController {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const target =
-      this.isMutedState || !this.isSceneActive ? 0.0001 : 0.14;
+      this.isMutedState || !this.isSceneActive ? 0.0001 : 0.15;
     this.masterGain.gain.setTargetAtTime(target, now, 0.35);
   }
 
@@ -696,11 +1061,12 @@ export class AmbientSoundController {
     const gustWaveB = Math.sin(this.elapsedSec * 1.13 + 1.4);
     const gustEnvelope = 0.5 + 0.32 * gustWaveA + 0.18 * gustWaveB; // ~0.0 .. 1.0
 
-    // Add subtle aerodynamic rush when flying on the broom or sprinting
+    // Add aerodynamic rush when flying on the broom, riding the coaster, or sprinting
     const speedFactor = Math.min(1.0, this.currentSpeed / 22.0);
-    const flightWindBoost = this.isFlyingState
-      ? 0.25 + speedFactor * 0.35
-      : speedFactor * 0.12;
+    const flightWindBoost =
+      this.isFlyingState || this.isRidingCoasterState
+        ? 0.25 + speedFactor * 0.35
+        : speedFactor * 0.12;
 
     if (this.windFilter && this.windGainNode) {
       const targetWindCutoff =
@@ -728,7 +1094,66 @@ export class AmbientSoundController {
       this.rustleGainNode.gain.setTargetAtTime(targetRustleGain, now, 0.15);
     }
 
-    // 2. Schedule soft procedural bird chirps according to the region's profile
+    // 2. Scenario Background Musical Score — Harmonic Pad Evolution & Melodic Arpeggiator
+    const chords = profile.chordProgression;
+    if (chords.length > 0 && this.elapsedSec - this.lastChordChangeTimeSec >= 4.2) {
+      this.lastChordChangeTimeSec = this.elapsedSec;
+      this.chordIndex = (this.chordIndex + 1) % chords.length;
+      const nextChord = chords[this.chordIndex];
+      if (this.padOscRoot && this.padOscFifth && nextChord) {
+        const octaveMul = this.isFlyingState ? 1.0 : 0.5;
+        this.padOscRoot.frequency.setTargetAtTime(
+          nextChord[0] * octaveMul,
+          now,
+          0.65,
+        );
+        this.padOscFifth.frequency.setTargetAtTime(
+          nextChord[2] * octaveMul,
+          now,
+          0.65,
+        );
+      }
+    }
+
+    if (this.padFilter && this.padGainNode) {
+      const padBreath = 0.8 + 0.25 * Math.sin(this.elapsedSec * 0.55);
+      const targetPadCutoff =
+        profile.musicInstrument === 'aquatic'
+          ? 420 + 180 * Math.sin(this.elapsedSec * 0.48)
+          : this.isFlyingState || this.isRidingCoasterState
+            ? 880
+            : 600;
+      const targetPadGain =
+        profile.padGain *
+        0.095 *
+        padBreath *
+        (this.isFlyingState ? 1.25 : 1.0);
+      this.padFilter.frequency.setTargetAtTime(targetPadCutoff, now, 0.25);
+      this.padGainNode.gain.setTargetAtTime(targetPadGain, now, 0.25);
+    }
+
+    if (this.elapsedSec >= this.nextMusicNoteTimeSec) {
+      const tempoMultiplier =
+        this.isRidingCoasterState
+          ? 0.68
+          : this.isFlyingState
+            ? 0.78
+            : 1.0;
+      const stepDur = Math.max(0.32, profile.musicTempoSec * tempoMultiplier);
+      // Slight humanization in note timing
+      this.nextMusicNoteTimeSec =
+        this.elapsedSec + stepDur * this.randomRange(0.92, 1.12);
+
+      // Rest on occasional beats so the background score breathes naturally
+      const shouldRest =
+        this.musicStepIndex % 7 === 6 && !this.isRidingCoasterState;
+      if (!shouldRest && profile.melodyGain > 0.02) {
+        this.triggerScenarioMelodyNote(profile);
+      }
+      this.musicStepIndex++;
+    }
+
+    // 3. Schedule soft procedural bird chirps according to the region's profile
     if (this.elapsedSec >= this.nextChirpTimeSec) {
       const intervalMin = profile.chirpIntervalMinSec;
       const intervalMax = profile.chirpIntervalMaxSec;
@@ -741,6 +1166,158 @@ export class AmbientSoundController {
         this.triggerBirdChirpPhrase(profile, flightAttenuation);
       }
     }
+  }
+
+  /**
+   * Synthesizes a single scenario-tailored musical note (celesta, harp, musicbox,
+   * pastoral guitar, aquatic marimba droplet, mystic woodland flute, or coaster synth-harp).
+   */
+  private triggerScenarioMelodyNote(profile: RegionAmbientProfile): void {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master) return;
+
+    const scale = profile.melodyScaleHz;
+    const chords = profile.chordProgression;
+    if (!scale.length || !chords.length) return;
+
+    const currentChord = chords[this.chordIndex % chords.length];
+    // Blend structured arpeggio patterns with gentle melodic motion
+    const patternStep = this.musicStepIndex % 8;
+    let freqHz: number;
+    if (patternStep === 0 || patternStep === 4) {
+      freqHz = currentChord[0] * 2.0;
+    } else if (patternStep === 2) {
+      freqHz = currentChord[1] * 2.0;
+    } else if (patternStep === 5) {
+      freqHz = currentChord[2] * 2.0;
+    } else {
+      const idx =
+        (this.musicStepIndex * 3 + this.chordIndex * 2) % scale.length;
+      freqHz = scale[idx];
+    }
+
+    if (this.isFlyingState && patternStep % 2 === 1) {
+      freqHz *= 1.5; // Aerial fifth shimmer while flying on the broom
+    }
+
+    const now = ctx.currentTime;
+    const instrument = profile.musicInstrument;
+    const basePeak = profile.melodyGain * 0.095;
+
+    const osc = ctx.createOscillator();
+    const subOsc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const env = ctx.createGain();
+
+    let attackSec = 0.025;
+    let decaySec = 1.35;
+
+    switch (instrument) {
+      case 'musicbox':
+        osc.type = 'sine';
+        subOsc.type = 'triangle';
+        subOsc.frequency.setValueAtTime(freqHz * 2.0, now);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(3200, now);
+        attackSec = 0.012;
+        decaySec = 0.95;
+        break;
+
+      case 'harp':
+        osc.type = 'triangle';
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(freqHz * 0.5, now);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2100, now);
+        filter.frequency.exponentialRampToValueAtTime(680, now + 1.4);
+        attackSec = 0.018;
+        decaySec = 1.65;
+        break;
+
+      case 'pastoral':
+        osc.type = 'triangle';
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(freqHz, now);
+        subOsc.detune.setValueAtTime(5, now);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1750, now);
+        filter.frequency.exponentialRampToValueAtTime(520, now + 1.25);
+        attackSec = 0.015;
+        decaySec = 1.35;
+        break;
+
+      case 'aquatic':
+        osc.type = 'sine';
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(freqHz * 1.5, now);
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(freqHz * 1.2, now);
+        filter.Q.setValueAtTime(2.2, now);
+        attackSec = 0.022;
+        decaySec = 1.75;
+        break;
+
+      case 'mystic':
+        osc.type = 'sine';
+        subOsc.type = 'triangle';
+        subOsc.frequency.setValueAtTime(freqHz * 0.5, now);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(1450, now);
+        attackSec = 0.085; // Soft breathy flute/celesta swell
+        decaySec = 1.85;
+        break;
+
+      case 'coaster':
+        osc.type = 'triangle';
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(freqHz * 2.0, now);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2800, now);
+        attackSec = 0.015;
+        decaySec = 1.15;
+        break;
+
+      case 'celesta':
+      default:
+        osc.type = 'sine';
+        subOsc.type = 'triangle';
+        subOsc.frequency.setValueAtTime(freqHz * 2.0, now);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2600, now);
+        attackSec = 0.018;
+        decaySec = 1.45;
+        break;
+    }
+
+    osc.frequency.setValueAtTime(freqHz, now);
+
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.28, now);
+
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(basePeak, now + attackSec);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + decaySec);
+
+    osc.connect(filter);
+    subOsc.connect(subGain);
+    subGain.connect(filter);
+    filter.connect(env);
+
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      const panPos = Math.sin(this.musicStepIndex * 0.95) * 0.45;
+      panner.pan.setValueAtTime(panPos, now);
+      env.connect(panner);
+      panner.connect(master);
+    } else {
+      env.connect(master);
+    }
+
+    osc.start(now);
+    subOsc.start(now);
+    osc.stop(now + decaySec + 0.04);
+    subOsc.stop(now + decaySec + 0.04);
   }
 
   /**
@@ -870,6 +1447,8 @@ export class AmbientSoundController {
     try {
       this.noiseSourceWind?.stop();
       this.noiseSourceRustle?.stop();
+      this.padOscRoot?.stop();
+      this.padOscFifth?.stop();
       this.ctx?.close().catch(() => {});
     } catch {
       // Ignore cleanup errors

@@ -354,18 +354,110 @@ export class CastleNavigationController {
       if (this.audioCtx.state === 'suspended') {
         this.audioCtx.resume();
       }
-      const now = this.audioCtx.currentTime;
-      const osc = this.audioCtx.createOscillator();
-      const gain = this.audioCtx.createGain();
+      const ctx = this.audioCtx;
+      const now = ctx.currentTime;
+
+      // 1. Ornate Brass Handle & Latch Unclick (0.0s - 0.08s)
+      const latchOsc = ctx.createOscillator();
+      const latchGain = ctx.createGain();
+      latchOsc.type = 'square';
+      latchOsc.frequency.setValueAtTime(520, now);
+      latchOsc.frequency.exponentialRampToValueAtTime(840, now + 0.045);
+      latchGain.gain.setValueAtTime(0.001, now);
+      latchGain.gain.linearRampToValueAtTime(0.045, now + 0.008);
+      latchGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
+      latchOsc.connect(latchGain);
+      latchGain.connect(ctx.destination);
+      latchOsc.start(now);
+      latchOsc.stop(now + 0.085);
+
+      // 2. Heavy Timber & Golden Hinge Creak Sweep (0.07s - 1.35s)
+      const creakOsc = ctx.createOscillator();
+      const creakSub = ctx.createOscillator();
+      const creakFilter = ctx.createBiquadFilter();
+      const creakGain = ctx.createGain();
+
+      creakOsc.type = 'sawtooth';
+      creakOsc.frequency.setValueAtTime(92, now + 0.07);
+      creakOsc.frequency.linearRampToValueAtTime(198, now + 0.55);
+      creakOsc.frequency.linearRampToValueAtTime(132, now + 1.15);
+
+      creakSub.type = 'triangle';
+      creakSub.frequency.setValueAtTime(54, now + 0.07);
+      creakSub.frequency.linearRampToValueAtTime(76, now + 0.85);
+
+      creakFilter.type = 'bandpass';
+      creakFilter.frequency.setValueAtTime(340, now + 0.07);
+      creakFilter.frequency.linearRampToValueAtTime(620, now + 0.65);
+      creakFilter.Q.setValueAtTime(2.6, now + 0.07);
+
+      creakGain.gain.setValueAtTime(0.001, now + 0.07);
+      creakGain.gain.linearRampToValueAtTime(0.065, now + 0.22);
+      creakGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.35);
+
+      creakOsc.connect(creakFilter);
+      creakSub.connect(creakFilter);
+      creakFilter.connect(creakGain);
+      creakGain.connect(ctx.destination);
+
+      creakOsc.start(now + 0.07);
+      creakSub.start(now + 0.07);
+      creakOsc.stop(now + 1.38);
+      creakSub.stop(now + 1.38);
+
+      // 3. Welcoming Royal Harp Glissando as the Grand Hall Reveals (0.35s - 1.45s)
+      const harpNotes = [587.33, 739.99, 880.0, 1174.66];
+      for (let i = 0; i < harpNotes.length; i++) {
+        const start = now + 0.35 + i * 0.11;
+        const hOsc = ctx.createOscillator();
+        const hGain = ctx.createGain();
+        hOsc.type = 'triangle';
+        hOsc.frequency.setValueAtTime(harpNotes[i], start);
+        hGain.gain.setValueAtTime(0.001, start);
+        hGain.gain.linearRampToValueAtTime(0.038, start + 0.02);
+        hGain.gain.exponentialRampToValueAtTime(0.0008, start + 0.85);
+        hOsc.connect(hGain);
+        hGain.connect(ctx.destination);
+        hOsc.start(start);
+        hOsc.stop(start + 0.9);
+      }
+    } catch {
+      // Audio fallback
+    }
+  }
+
+  public playElevatorDoorSlide(opening: boolean) {
+    try {
+      this.initAudio();
+      if (!this.audioCtx) return;
+      if (this.audioCtx.state === 'suspended') {
+        this.audioCtx.resume();
+      }
+      const ctx = this.audioCtx;
+      const now = ctx.currentTime;
+
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(140, now);
-      osc.frequency.linearRampToValueAtTime(260, now + 0.4);
-      gain.gain.setValueAtTime(0.04, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
-      osc.connect(gain);
-      gain.connect(this.audioCtx.destination);
+      const startFreq = opening ? 220 : 360;
+      const endFreq = opening ? 380 : 195;
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.55);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(900, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.036, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.58);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.9);
+      osc.stop(now + 0.62);
     } catch {
       // Audio fallback
     }
@@ -1029,6 +1121,7 @@ export class CastleNavigationController {
     this.elevatorTargetFloorIndex = floorId;
     if (this.elevatorDoorsOpenRatio > 0.05) {
       this.elevatorState = 'CLOSING';
+      this.playElevatorDoorSlide(false);
     } else {
       this.elevatorState = 'MOVING';
     }
@@ -1566,6 +1659,7 @@ export class CastleNavigationController {
           this.elevatorFloorIndex = this.elevatorTargetFloorIndex;
           this.elevatorState = 'OPENING';
           this.playChime();
+          this.playElevatorDoorSlide(true);
         } else {
           const dir = Math.sign(dist);
           this.elevatorCabinY += dir * speed * delta;
